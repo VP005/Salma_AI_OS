@@ -5,3 +5,10 @@
 *.log
 studio_4k_projects/
 evolved_drafts/
+*.spec
+*.zip
+*.wav
+*.mp3
+*.png
+vp0_chrome_profile/
+tools/
