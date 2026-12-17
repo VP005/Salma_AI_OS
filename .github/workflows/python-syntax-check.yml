@@ -1,0 +1,30 @@
+﻿name: Python Syntax Check
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile and AST-verify core Python files
+        run: |
+          python -m py_compile multi_domain_synthesizer.py self_evolution_engine.py salma_500_ultra_bridge.py
+          python -c '
+          import ast, pathlib
+          for fname in ["multi_domain_synthesizer.py", "self_evolution_engine.py", "salma_500_ultra_bridge.py"]:
+              p = pathlib.Path(fname)
+              if p.exists():
+                  ast.parse(p.read_text(encoding="utf-8"), filename=fname)
+                  print(f"OK: {fname}")
+          '
