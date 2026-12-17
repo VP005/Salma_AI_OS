@@ -17,14 +17,33 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Compile and AST-verify core Python files
+      - name: Compile and AST-verify core and additional Python files
         run: |
-          python -m py_compile multi_domain_synthesizer.py self_evolution_engine.py salma_500_ultra_bridge.py
           python -c '
-          import ast, pathlib
-          for fname in ["multi_domain_synthesizer.py", "self_evolution_engine.py", "salma_500_ultra_bridge.py"]:
+          import ast, pathlib, py_compile, sys
+
+          targets = [
+              "multi_domain_synthesizer.py",
+              "self_evolution_engine.py",
+              "salma_500_ultra_bridge.py",
+              "collective_bus.py",
+              "studio_engine.py",
+              "unified_studio_bridge.py",
+              "worker_pro_video_studio.py",
+          ]
+
+          checked = 0
+          for fname in targets:
               p = pathlib.Path(fname)
-              if p.exists():
-                  ast.parse(p.read_text(encoding="utf-8"), filename=fname)
-                  print(f"OK: {fname}")
+              if not p.exists():
+                  print(f"SKIP (not in repo): {fname}")
+                  continue
+              py_compile.compile(str(p), doraise=True)
+              ast.parse(p.read_text(encoding="utf-8"), filename=fname)
+              print(f"OK: {fname}")
+              checked += 1
+
+          print(f"Total verified files: {checked}")
+          if checked == 0:
+              sys.exit(1)
           '
