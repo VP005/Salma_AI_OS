@@ -1,4 +1,4 @@
-﻿import ast
+import ast
 import json
 import urllib.parse
 import urllib.request

@@ -1,4 +1,4 @@
-﻿import json
+import json
 import sys
 import tkinter as tk
 from datetime import datetime
@@ -145,7 +145,7 @@ def analyze_and_clone_game_structure(target_desc: str, resolution: str = "3840x2
         ],
     }
     (proj / "docs" / "game_analysis_4k.json").write_text(json.dumps(analysis, ensure_ascii=False, indent=2), encoding="utf-8")
-        for extra_sub in ["config", "systems"]:
+    for extra_sub in ["config", "systems"]:
         (proj / extra_sub).mkdir(parents=True, exist_ok=True)
     (proj / "config" / "quality_4k.json").write_text(
         json.dumps({"resolution": resolution, "width": 3840, "height": 2160, "fps": 60, "engines": ["Godot", "Unity", "Unreal Engine"]}, ensure_ascii=False, indent=2),
@@ -155,7 +155,7 @@ def analyze_and_clone_game_structure(target_desc: str, resolution: str = "3840x2
         'STATES = ("BOOT", "MENU", "PLAYING", "PAUSED", "ENDED")\n\nclass CoreSimulation:\n    def __init__(self):\n        self.state = "BOOT"\n\n    def step(self, dt: float) -> dict:\n        return {"state": self.state, "dt": dt}\n',
         encoding="utf-8",
     )
-(proj / "src" / "engine_4k_bootstrap.py").write_text(
+    (proj / "src" / "engine_4k_bootstrap.py").write_text(
         f'"""معمارية مشروع بدقة {resolution} مبنية على التحليل: {target_desc}"""\n\n'
         'CONFIG_4K = {"width": 3840, "height": 2160, "fps_target": 60, "quality": "ULTRA_4K"}\n\n'
         'class GameBlueprint:\n'
