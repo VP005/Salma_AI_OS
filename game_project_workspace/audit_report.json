@@ -1,0 +1,778 @@
+{
+  "repo": "E:\\Salma_AI_OS",
+  "total_files_scanned": 6342,
+  "families_count": {
+    "other": 3572,
+    "brand": 3,
+    "ceo": 4,
+    "kling": 3,
+    "salma": 20,
+    "spider": 41,
+    "vp0": 2668,
+    "browser": 31
+  },
+  "code_scripts_count": 348,
+  "likely_unused_or_variant_scripts": [
+    {
+      "path": "auto_import_clips.py",
+      "bytes": 2228,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "collective_bus.py",
+      "bytes": 2469,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "compare_ai_outputs.py",
+      "bytes": 4495,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "game_builder.py",
+      "bytes": 3197,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "gta6_true_sfx_fr_en.py",
+      "bytes": 11158,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "gta6_ultimate_short.py",
+      "bytes": 9651,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "highlight_pipeline.py",
+      "bytes": 7954,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "kling_input_pipeline.ps1",
+      "bytes": 1486,
+      "family": "kling",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "learn_ai_tools_skill.py",
+      "bytes": 3482,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "multi_domain_synthesizer.py",
+      "bytes": 5105,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "salma_desktop_hub.py",
+      "bytes": 20942,
+      "family": "salma",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "salma_desktop_studio_panel.py",
+      "bytes": 13703,
+      "family": "salma",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "salma_pro_studio.py",
+      "bytes": 24225,
+      "family": "salma",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "skill_control_center.py",
+      "bytes": 7351,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "skill_evolver.py",
+      "bytes": 2209,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "skill_registry.py",
+      "bytes": 2929,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "stream_highlight_bot.py",
+      "bytes": 11102,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "vp0_master.py",
+      "bytes": 101498,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "vp0_master_backup_before_salma_chat.py",
+      "bytes": 92100,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "vp0_master_backup_before_salma_persona_20261121_000901.py",
+      "bytes": 92088,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "vp0_master_candidate_3cf05b847ff24345a3cddd6e49a1cf22.py",
+      "bytes": 94015,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "vp0_media_manager.py",
+      "bytes": 7366,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "worker_pro_video_studio.py",
+      "bytes": 9084,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "_repair_salma.py",
+      "bytes": 2007,
+      "family": "salma",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/build_app.py",
+      "bytes": 64,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/build_vp1.py",
+      "bytes": 259,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/check_config.py",
+      "bytes": 883,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/create_master.py",
+      "bytes": 9183,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/fix_browser.py",
+      "bytes": 2281,
+      "family": "browser",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/fix_crash.py",
+      "bytes": 3016,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/fix_final_crash.py",
+      "bytes": 4093,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/fix_lock.py",
+      "bytes": 1135,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/fix_manager.py",
+      "bytes": 3036,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/fix_security.py",
+      "bytes": 1774,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/init_system.py",
+      "bytes": 461,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/make_app.py",
+      "bytes": 11457,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/make_core.py",
+      "bytes": 5780,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/make_set.py",
+      "bytes": 515,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/make_vp0.py",
+      "bytes": 7285,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/salma_ai_master_app.py",
+      "bytes": 5987,
+      "family": "salma",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/salma_live.py",
+      "bytes": 4563,
+      "family": "salma",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/salma_master.py",
+      "bytes": 11297,
+      "family": "salma",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/setup_vp0.py",
+      "bytes": 189,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/start_all.bat",
+      "bytes": 366,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/test_open.py",
+      "bytes": 1192,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/test_voice.py",
+      "bytes": 455,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/update_clean.py",
+      "bytes": 8722,
+      "family": "other",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_architect_mode.py",
+      "bytes": 3219,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_awaken.py",
+      "bytes": 2381,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_brand_identity.py",
+      "bytes": 1512,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_code_cleaner.py",
+      "bytes": 2013,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_imperial_apex_system.py",
+      "bytes": 6715,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_master_control_center.py",
+      "bytes": 3459,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_night_mode.py",
+      "bytes": 3332,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_omnibus_core.py",
+      "bytes": 4605,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_open_socials.py",
+      "bytes": 1945,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_real_publisher.py",
+      "bytes": 2274,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_rpa_publisher.py",
+      "bytes": 2051,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_supreme_autonomous_empire.py",
+      "bytes": 3309,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    },
+    {
+      "path": "legacy_modules/vp0_supreme_omni_system.py",
+      "bytes": 6124,
+      "family": "vp0",
+      "referenced_in_manifest": false,
+      "likely_unused_or_variant": true
+    }
+  ],
+  "likely_unused_total": 328,
+  "duplicate_hash_groups": {
+    "18dc57f1183c36a4": [
+      "salma_desktop_studio_panel.py",
+      "_backups_patch/before_install_20261121_022940/salma_desktop_studio_panel.py",
+      "_backups_patch/before_sidebar_20261121_022434/salma_desktop_studio_panel.py"
+    ],
+    "72b0098987423458": [
+      "vp0_master_candidate_3cf05b847ff24345a3cddd6e49a1cf22.py",
+      "_backups_patch/vp0_master_before_spider_dashboard_20261121_021145.py",
+      "_backups_patch/before_install_20261121_022940/vp0_master.py",
+      "_backups_patch/before_sidebar_20261121_022434/vp0_master.py"
+    ],
+    "748c43685fbf6886": [
+      "vp0_media_manager.py",
+      "_backups_patch/before_install_20261121_022940/vp0_media_manager.py",
+      "_backups_patch/before_sidebar_20261121_022434/vp0_media_manager.py"
+    ],
+    "3844b6ef13a8fddf": [
+      "legacy_modules/vp1_functional_app_12.py",
+      "legacy_modules/vp1_functional_app_13.py",
+      "legacy_modules/vp1_functional_app_17.py",
+      "legacy_modules/vp1_functional_app_18.py"
+    ],
+    "e6e1a4dbc19099a5": [
+      "pro_studio_specs/create_video_20261217_083736.json",
+      "pro_studio_specs/create_video_20261217_083738.json",
+      "pro_studio_specs/create_video_20261217_083739.json"
+    ],
+    "cb9fb5f8021dbfab": [
+      "spider_learning/agents.json",
+      "backups/pre_integration_20261217/agents.json"
+    ],
+    "8a82d0e7db4f2c8e": [
+      "spider_learning/spider_agent_manager.py",
+      "backups/pre_integration_20261217/spider_agent_manager.py"
+    ],
+    "9760f7168b1cc718": [
+      "spider_learning/spider_learning_core.py",
+      "backups/pre_integration_20261217/spider_learning_core.py"
+    ],
+    "54bdeadc936f15f2": [
+      "_backups_patch/before_repair_20261121_025036/vp0_master.py",
+      "_backups_patch/repair_20261121_025131/vp0_master.py"
+    ],
+    "2771d13c637c2671": [
+      "vp0_chrome_profile/extensions_crx_cache/metadata.json",
+      "profiles/alt_publisher/youtube/extensions_crx_cache/metadata.json",
+      "alt_publisher_fb/extensions_crx_cache/metadata.json"
+    ],
+    "aeb364b603032128": [
+      "vp0_chrome_profile/ZxcvbnData/3/manifest.json",
+      "alt_publisher_fb/ZxcvbnData/3/manifest.json"
+    ],
+    "5d6bcb37f239a11b": [
+      "vp0_chrome_profile/ZxcvbnData/3/_metadata/verified_contents.json",
+      "alt_publisher_fb/ZxcvbnData/3/_metadata/verified_contents.json"
+    ],
+    "25c4dc4a4942f071": [
+      "vp0_chrome_profile/WasmTtsEngine/20261110.1/background_compiled.js",
+      "vp0_chrome_profile/WasmTtsEngine/20261211.1/background_compiled.js"
+    ],
+    "aa543f45b3440d4f": [
+      "vp0_chrome_profile/WasmTtsEngine/20261110.1/streaming_worklet_processor.js",
+      "vp0_chrome_profile/WasmTtsEngine/20261211.1/streaming_worklet_processor.js",
+      "alt_publisher_fb/WasmTtsEngine/20261029.1/streaming_worklet_processor.js"
+    ],
+    "3e9718474eb197a5": [
+      "vp0_chrome_profile/WasmTtsEngine/20261110.1/voices.json",
+      "alt_publisher_fb/WasmTtsEngine/20261029.1/voices.json"
+    ],
+    "32d7cfed6df3f0dd": [
+      "vp0_chrome_profile/WasmTtsEngine/20261110.1/wasm_tts_manifest_v3.json",
+      "vp0_chrome_profile/WasmTtsEngine/20261211.1/wasm_tts_manifest_v3.json",
+      "alt_publisher_fb/WasmTtsEngine/20261029.1/wasm_tts_manifest_v3.json"
+    ],
+    "b0724d5592e6441a": [
+      "vp0_chrome_profile/TrustTokenKeyCommitments/2026.10.12.1/keys.json",
+      "alt_publisher_fb/TrustTokenKeyCommitments/2026.10.12.1/keys.json"
+    ],
+    "abe933f0db95b1a7": [
+      "vp0_chrome_profile/TrustTokenKeyCommitments/2026.10.12.1/manifest.json",
+      "alt_publisher_fb/TrustTokenKeyCommitments/2026.10.12.1/manifest.json"
+    ],
+    "c9e76a313bb06d9d": [
+      "vp0_chrome_profile/TrustTokenKeyCommitments/2026.10.12.1/_metadata/verified_contents.json",
+      "alt_publisher_fb/TrustTokenKeyCommitments/2026.10.12.1/_metadata/verified_contents.json"
+    ],
+    "20b91160e2611d31": [
+      "vp0_chrome_profile/SSLErrorAssistant/7/manifest.json",
+      "alt_publisher_fb/SSLErrorAssistant/7/manifest.json"
+    ],
+    "a0bc246e8e160a9b": [
+      "vp0_chrome_profile/SSLErrorAssistant/7/_metadata/verified_contents.json",
+      "alt_publisher_fb/SSLErrorAssistant/7/_metadata/verified_contents.json"
+    ],
+    "a408d874f731da9f": [
+      "vp0_chrome_profile/SafetyTips/3092/manifest.json",
+      "alt_publisher_fb/SafetyTips/3092/manifest.json"
+    ],
+    "dbe2b9633a846ea9": [
+      "vp0_chrome_profile/SafetyTips/3092/_metadata/verified_contents.json",
+      "alt_publisher_fb/SafetyTips/3092/_metadata/verified_contents.json"
+    ],
+    "335b1566f2a398f7": [
+      "vp0_chrome_profile/PrivacySandboxAttestationsPreloaded/2025.6.16.0/manifest.json",
+      "profiles/alt_publisher/youtube/PrivacySandboxAttestationsPreloaded/2025.6.16.0/manifest.json",
+      "alt_publisher_fb/PrivacySandboxAttestationsPreloaded/2025.6.16.0/manifest.json"
+    ],
+    "4f896d521814dde0": [
+      "vp0_chrome_profile/PrivacySandboxAttestationsPreloaded/2025.6.16.0/_metadata/verified_contents.json",
+      "profiles/alt_publisher/youtube/PrivacySandboxAttestationsPreloaded/2025.6.16.0/_metadata/verified_contents.json",
+      "alt_publisher_fb/PrivacySandboxAttestationsPreloaded/2025.6.16.0/_metadata/verified_contents.json"
+    ],
+    "d60a5dbc95f96898": [
+      "vp0_chrome_profile/OptimizationGuideModelsManifest/1.20261018.2/manifest.json",
+      "profiles/alt_publisher/youtube/OptimizationGuideModelsManifest/1.20261018.2/manifest.json",
+      "alt_publisher_fb/OptimizationGuideModelsManifest/1.20261018.2/manifest.json"
+    ],
+    "cc8ba0e0a5b66f4b": [
+      "vp0_chrome_profile/OptimizationGuideModelsManifest/1.20261018.2/_metadata/verified_contents.json",
+      "profiles/alt_publisher/youtube/OptimizationGuideModelsManifest/1.20261018.2/_metadata/verified_contents.json",
+      "alt_publisher_fb/OptimizationGuideModelsManifest/1.20261018.2/_metadata/verified_contents.json"
+    ],
+    "31a013372febbd95": [
+      "vp0_chrome_profile/OnDeviceHeadSuggestModel/20251024.824731831.14/manifest.json",
+      "profiles/alt_publisher/youtube/OnDeviceHeadSuggestModel/20251024.824731831.14/manifest.json",
+      "alt_publisher_fb/OnDeviceHeadSuggestModel/20251024.824731831.14/manifest.json"
+    ],
+    "3e7b71b28581577b": [
+      "vp0_chrome_profile/OnDeviceHeadSuggestModel/20251024.824731831.14/_metadata/verified_contents.json",
+      "profiles/alt_publisher/youtube/OnDeviceHeadSuggestModel/20251024.824731831.14/_metadata/verified_contents.json",
+      "alt_publisher_fb/OnDeviceHeadSuggestModel/20251024.824731831.14/_metadata/verified_contents.json"
+    ],
+    "8bd59f33a6e286c7": [
+      "vp0_chrome_profile/MEIPreload/1.1.0.3/manifest.json",
+      "alt_publisher_fb/MEIPreload/1.1.0.3/manifest.json"
+    ],
+    "48264eccb505f5c0": [
+      "vp0_chrome_profile/MEIPreload/1.1.0.3/_metadata/verified_contents.json",
+      "alt_publisher_fb/MEIPreload/1.1.0.3/_metadata/verified_contents.json"
+    ],
+    "d571ef33b0e70757": [
+      "vp0_chrome_profile/hyphen-data/120.0.6050.0/manifest.json",
+      "alt_publisher_fb/hyphen-data/120.0.6050.0/manifest.json"
+    ],
+    "65491b21947d60c8": [
+      "vp0_chrome_profile/hyphen-data/120.0.6050.0/_metadata/verified_contents.json",
+      "alt_publisher_fb/hyphen-data/120.0.6050.0/_metadata/verified_contents.json"
+    ],
+    "2d905d7b28b1afd3": [
+      "vp0_chrome_profile/FirstPartySetsPreloaded/2025.7.24.0/manifest.json",
+      "alt_publisher_fb/FirstPartySetsPreloaded/2025.7.24.0/manifest.json"
+    ],
+    "0f5b3149363c1596": [
+      "vp0_chrome_profile/FirstPartySetsPreloaded/2025.7.24.0/_metadata/verified_contents.json",
+      "alt_publisher_fb/FirstPartySetsPreloaded/2025.7.24.0/_metadata/verified_contents.json"
+    ],
+    "93290e8a28aac0c0": [
+      "vp0_chrome_profile/FileTypePolicies/159.0.8152.0/manifest.json",
+      "alt_publisher_fb/FileTypePolicies/159.0.8152.0/manifest.json"
+    ],
+    "e36e8456b7b16c83": [
+      "vp0_chrome_profile/FileTypePolicies/159.0.8152.0/_metadata/verified_contents.json",
+      "alt_publisher_fb/FileTypePolicies/159.0.8152.0/_metadata/verified_contents.json"
+    ],
+    "e856aa41f694c499": [
+      "vp0_chrome_profile/Crowd Deny/2026.11.12.125/manifest.json",
+      "alt_publisher_fb/Crowd Deny/2026.11.12.125/manifest.json"
+    ],
+    "47c964678ab814de": [
+      "vp0_chrome_profile/Crowd Deny/2026.11.12.125/_metadata/verified_contents.json",
+      "alt_publisher_fb/Crowd Deny/2026.11.12.125/_metadata/verified_contents.json"
+    ],
+    "9e389af6a5bbbdaf": [
+      "vp0_chrome_profile/CaptchaProviders/8.5419.4434/captcha_providers.json",
+      "alt_publisher_fb/CaptchaProviders/8.5419.4434/captcha_providers.json"
+    ],
+    "738bc3a347d6ffbc": [
+      "vp0_chrome_profile/CaptchaProviders/8.5419.4434/manifest.json",
+      "alt_publisher_fb/CaptchaProviders/8.5419.4434/manifest.json"
+    ],
+    "54c040ee0e23c387": [
+      "vp0_chrome_profile/CaptchaProviders/8.5419.4434/_metadata/verified_contents.json",
+      "alt_publisher_fb/CaptchaProviders/8.5419.4434/_metadata/verified_contents.json"
+    ],
+    "95a2b0748baee707": [
+      "vp0_chrome_profile/AmountExtractionHeuristicRegexes/4/manifest.json",
+      "alt_publisher_fb/AmountExtractionHeuristicRegexes/4/manifest.json"
+    ],
+    "7b6a0e35b924a1a8": [
+      "vp0_chrome_profile/AmountExtractionHeuristicRegexes/4/_metadata/verified_contents.json",
+      "alt_publisher_fb/AmountExtractionHeuristicRegexes/4/_metadata/verified_contents.json"
+    ],
+    "246c7c41b3846372": [
+      "vp0_chrome_profile/ActorSafetyLists/9.8200.9609/listdata.json",
+      "alt_publisher_fb/ActorSafetyLists/9.8200.9609/listdata.json"
+    ],
+    "10068caf4ca65248": [
+      "vp0_chrome_profile/ActorSafetyLists/9.8200.9609/manifest.json",
+      "alt_publisher_fb/ActorSafetyLists/9.8200.9609/manifest.json"
+    ],
+    "70e6ea57b6cc9d05": [
+      "vp0_chrome_profile/ActorSafetyLists/9.8200.9609/_metadata/verified_contents.json",
+      "alt_publisher_fb/ActorSafetyLists/9.8200.9609/_metadata/verified_contents.json"
+    ],
+    "90c1d23e3d0d8154": [
+      "studio_projects/app_20261217_084706/main.py",
+      "studio_projects/app_20261217_084708/main.py",
+      "studio_projects/app_20261217_084709/main.py",
+      "studio_projects/app_20261217_084712/main.py",
+      "studio_projects/app_20261217_084716/main.py"
+    ],
+    "383be792e77d8304": [
+      "studio_4k_projects/ultra_4k_20261217_085702/docs/game_analysis_4k.json",
+      "studio_4k_projects/ultra_4k_20261217_085636/docs/game_analysis_4k.json"
+    ],
+    "4201d33fd9229550": [
+      "studio_4k_projects/ultra_4k_20261217_085702/src/engine_4k_bootstrap.py",
+      "studio_4k_projects/ultra_4k_20261217_085636/src/engine_4k_bootstrap.py"
+    ],
+    "36018003c264ea6b": [
+      "profiles/alt_publisher/youtube/Subresource Filter/Unindexed Rules/9.73.1/manifest.json",
+      "alt_publisher_fb/Subresource Filter/Unindexed Rules/9.73.1/manifest.json"
+    ],
+    "62f8815d87b216d4": [
+      "profiles/alt_publisher/youtube/Subresource Filter/Unindexed Rules/9.73.1/_metadata/verified_contents.json",
+      "alt_publisher_fb/Subresource Filter/Unindexed Rules/9.73.1/_metadata/verified_contents.json"
+    ],
+    "92f1246c21dd5fd7": [
+      "profiles/alt_publisher/youtube/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en/messages.json",
+      "profiles/alt_publisher/youtube/Default/Extensions/nmmhkkegccagdldgiimedpiccmgmieda/1.0.0.6_0/_locales/en_GB/messages.json"
+    ],
+    "6895648577286002": [
+      "profiles/alt_publisher/youtube/Default/Extensions/ghbmnnjooekpmoecnnnilnnbdlolhkhi/1.112.1_0/_locales/en/messages.json",
+      "profiles/alt_publisher/youtube/Default/Extensions/ghbmnnjooekpmoecnnnilnnbdlolhkhi/1.112.1_0/_locales/en_CA/messages.json"
+    ],
+    "dce641bd27443237": [
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/advanced_protection_signal.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/advanced_protection_signal_toast.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/download_scan_popup.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/dws.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/esd_enrolled_consent_toast.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/esd_enrolled_detection_toast.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/esd_enrolled_intro_toast.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/esd_enrolled_opt_in_toast.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/interactive_balloon.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/mb_activate_banner.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/mb_page_banner.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/mcafee_fonts.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/no_native_toast.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/sidebar_esd.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/sidebar_home.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/sidebar_main.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/sidebar_mb.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/sidebar_mb_faq.js",
+      "profiles/alt_publisher/youtube/Default/Extensions/fheoggkfdfchfphceeifdbepaooicaho/8.2.0.1650_0/sidebar_rat_detection.js"
+    ]
+  },
+  "skill_files": [
+    {
+      "path": "learned_skills.json",
+      "bytes": 9159
+    },
+    {
+      "path": "learn_ai_tools_skill.py",
+      "bytes": 3482
+    },
+    {
+      "path": "skill_control_center.py",
+      "bytes": 7351
+    },
+    {
+      "path": "skill_evolver.py",
+      "bytes": 2209
+    },
+    {
+      "path": "skill_registry.py",
+      "bytes": 2929
+    },
+    {
+      "path": "game_project_workspace/bio_skills_1050.json",
+      "bytes": 457088,
+      "skills_count": 1050
+    },
+    {
+      "path": "game_project_workspace/procedural_skills_engine.py",
+      "bytes": 3101
+    },
+    {
+      "path": "game_project_workspace/skills_105.json",
+      "bytes": 18053,
+      "skills_count": 105
+    },
+    {
+      "path": "pro_studio_specs/action_learn_skill_20261217_082012.json",
+      "bytes": 553
+    },
+    {
+      "path": "pro_studio_specs/action_learn_skill_20261217_082032.json",
+      "bytes": 553
+    },
+    {
+      "path": "pro_studio_specs/skill_cyber_check_20261217_084050.json",
+      "bytes": 112
+    },
+    {
+      "path": "pro_studio_specs/skill_request_20261217_081458.json",
+      "bytes": 604
+    },
+    {
+      "path": "pro_studio_specs/skill_request_20261217_081521.json",
+      "bytes": 920
+    },
+    {
+      "path": "pro_studio_specs/skill_request_20261217_081541.json",
+      "bytes": 567
+    },
+    {
+      "path": "pro_studio_specs/skill_request_20261217_081905.json",
+      "bytes": 604
+    },
+    {
+      "path": "pro_studio_specs/skill_request_20261217_081915.json",
+      "bytes": 569
+    },
+    {
+      "path": "pro_studio_specs/skill_request_20261217_081921.json",
+      "bytes": 569
+    },
+    {
+      "path": "spider_learning/spider_skill_factory.py",
+      "bytes": 6690
+    }
+  ],
+  "agents_19_protected": {
+    "path": "spider_learning/agents.json",
+    "exists": true,
+    "bytes": 8084
+  },
+  "external_publish_policy": "manual_confirmation_required"
+}

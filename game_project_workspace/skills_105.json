@@ -1,0 +1,851 @@
+{
+  "version": "1.0.0",
+  "total_skills": 105,
+  "categories": {
+    "power": 35,
+    "speed": 35,
+    "skill": 35
+  },
+  "skills": [
+    {
+      "id": "PWR_001",
+      "name": "ضربة الصدمة",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 4.0,
+      "multiplier": 1.25
+    },
+    {
+      "id": "PWR_002",
+      "name": "كسر الدروع",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 4.5,
+      "multiplier": 1.29
+    },
+    {
+      "id": "PWR_003",
+      "name": "قبضة التيتانيوم",
+      "category": "power",
+      "tier": 3,
+      "cooldown_s": 4.9,
+      "multiplier": 1.33
+    },
+    {
+      "id": "PWR_004",
+      "name": "زلزال محلي",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 5.3,
+      "multiplier": 1.37
+    },
+    {
+      "id": "PWR_005",
+      "name": "انفجار الجاذبية",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 5.8,
+      "multiplier": 1.41
+    },
+    {
+      "id": "PWR_006",
+      "name": "مطرقة الفولاذ",
+      "category": "power",
+      "tier": 4,
+      "cooldown_s": 6.2,
+      "multiplier": 1.45
+    },
+    {
+      "id": "PWR_007",
+      "name": "زئير الهيبة",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 6.7,
+      "multiplier": 1.49
+    },
+    {
+      "id": "PWR_008",
+      "name": "ضربة القوس الثقيل",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 7.2,
+      "multiplier": 1.53
+    },
+    {
+      "id": "PWR_009",
+      "name": "سحق النواة",
+      "category": "power",
+      "tier": 3,
+      "cooldown_s": 7.6,
+      "multiplier": 1.57
+    },
+    {
+      "id": "PWR_010",
+      "name": "عاصفة الحديد",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 8.1,
+      "multiplier": 1.61
+    },
+    {
+      "id": "PWR_011",
+      "name": "اندفاع الثور",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 8.5,
+      "multiplier": 1.65
+    },
+    {
+      "id": "PWR_012",
+      "name": "نصل البركان",
+      "category": "power",
+      "tier": 4,
+      "cooldown_s": 8.9,
+      "multiplier": 1.69
+    },
+    {
+      "id": "PWR_013",
+      "name": "ارتطام النيزك",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 9.4,
+      "multiplier": 1.73
+    },
+    {
+      "id": "PWR_014",
+      "name": "درع الصخرة",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 9.9,
+      "multiplier": 1.77
+    },
+    {
+      "id": "PWR_015",
+      "name": "قوة التحمّل القصوى",
+      "category": "power",
+      "tier": 3,
+      "cooldown_s": 10.3,
+      "multiplier": 1.81
+    },
+    {
+      "id": "PWR_016",
+      "name": "شظية التصدّع",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 10.8,
+      "multiplier": 1.85
+    },
+    {
+      "id": "PWR_017",
+      "name": "غضب الجبل",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 11.2,
+      "multiplier": 1.89
+    },
+    {
+      "id": "PWR_018",
+      "name": "صاعقة الهادم",
+      "category": "power",
+      "tier": 4,
+      "cooldown_s": 11.7,
+      "multiplier": 1.93
+    },
+    {
+      "id": "PWR_019",
+      "name": "قبضة الجحيم",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 12.1,
+      "multiplier": 1.97
+    },
+    {
+      "id": "PWR_020",
+      "name": "إعصار الكتلة",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 12.6,
+      "multiplier": 2.01
+    },
+    {
+      "id": "PWR_021",
+      "name": "ضربة العظم",
+      "category": "power",
+      "tier": 3,
+      "cooldown_s": 13.0,
+      "multiplier": 2.05
+    },
+    {
+      "id": "PWR_022",
+      "name": "اختراق التحصين",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 13.5,
+      "multiplier": 2.09
+    },
+    {
+      "id": "PWR_023",
+      "name": "موجة القوة",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 13.9,
+      "multiplier": 2.13
+    },
+    {
+      "id": "PWR_024",
+      "name": "سندان السماء",
+      "category": "power",
+      "tier": 4,
+      "cooldown_s": 14.3,
+      "multiplier": 2.17
+    },
+    {
+      "id": "PWR_025",
+      "name": "انشطار الصخر",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 14.8,
+      "multiplier": 2.21
+    },
+    {
+      "id": "PWR_026",
+      "name": "حرارة الصهر",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 15.2,
+      "multiplier": 2.25
+    },
+    {
+      "id": "PWR_027",
+      "name": "هجوم العملاق",
+      "category": "power",
+      "tier": 3,
+      "cooldown_s": 15.7,
+      "multiplier": 2.29
+    },
+    {
+      "id": "PWR_028",
+      "name": "ضغط الأعماق",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 16.1,
+      "multiplier": 2.33
+    },
+    {
+      "id": "PWR_029",
+      "name": "تدمير السلاسل",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 16.6,
+      "multiplier": 2.37
+    },
+    {
+      "id": "PWR_030",
+      "name": "إعصار المطارق",
+      "category": "power",
+      "tier": 4,
+      "cooldown_s": 17.1,
+      "multiplier": 2.41
+    },
+    {
+      "id": "PWR_031",
+      "name": "ثبات الفيل",
+      "category": "power",
+      "tier": 1,
+      "cooldown_s": 17.5,
+      "multiplier": 2.45
+    },
+    {
+      "id": "PWR_032",
+      "name": "عاصفة النواة",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 18.0,
+      "multiplier": 2.49
+    },
+    {
+      "id": "PWR_033",
+      "name": "ضربة الإخماد",
+      "category": "power",
+      "tier": 3,
+      "cooldown_s": 18.4,
+      "multiplier": 2.53
+    },
+    {
+      "id": "PWR_034",
+      "name": "قوة الارتداد",
+      "category": "power",
+      "tier": 2,
+      "cooldown_s": 18.9,
+      "multiplier": 2.57
+    },
+    {
+      "id": "PWR_035",
+      "name": "الضربة المطلقة",
+      "category": "power",
+      "tier": 5,
+      "cooldown_s": 19.3,
+      "multiplier": 2.61
+    },
+    {
+      "id": "SPD_001",
+      "name": "وثبة البرق",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 2.5,
+      "multiplier": 1.35
+    },
+    {
+      "id": "SPD_002",
+      "name": "خطوة الظل",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 3.0,
+      "multiplier": 1.39
+    },
+    {
+      "id": "SPD_003",
+      "name": "اندفاع الريح",
+      "category": "speed",
+      "tier": 3,
+      "cooldown_s": 3.4,
+      "multiplier": 1.43
+    },
+    {
+      "id": "SPD_004",
+      "name": "سيل الطعنات",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 3.9,
+      "multiplier": 1.47
+    },
+    {
+      "id": "SPD_005",
+      "name": "ومضة فورية",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 4.3,
+      "multiplier": 1.51
+    },
+    {
+      "id": "SPD_006",
+      "name": "تفادي الصفر",
+      "category": "speed",
+      "tier": 4,
+      "cooldown_s": 4.8,
+      "multiplier": 1.55
+    },
+    {
+      "id": "SPD_007",
+      "name": "إيقاع الفهد",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 5.2,
+      "multiplier": 1.59
+    },
+    {
+      "id": "SPD_008",
+      "name": "عاصفة التسارع",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 5.7,
+      "multiplier": 1.63
+    },
+    {
+      "id": "SPD_009",
+      "name": "قفزة السراب",
+      "category": "speed",
+      "tier": 3,
+      "cooldown_s": 6.1,
+      "multiplier": 1.67
+    },
+    {
+      "id": "SPD_010",
+      "name": "ارتداد فوري",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 6.5,
+      "multiplier": 1.71
+    },
+    {
+      "id": "SPD_011",
+      "name": "نصل الصوت",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 7.0,
+      "multiplier": 1.75
+    },
+    {
+      "id": "SPD_012",
+      "name": "زخم الدوامة",
+      "category": "speed",
+      "tier": 4,
+      "cooldown_s": 7.5,
+      "multiplier": 1.79
+    },
+    {
+      "id": "SPD_013",
+      "name": "انزلاق الجليد",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 7.9,
+      "multiplier": 1.83
+    },
+    {
+      "id": "SPD_014",
+      "name": "تتابع الخاطف",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 8.4,
+      "multiplier": 1.87
+    },
+    {
+      "id": "SPD_015",
+      "name": "عابر الحدود",
+      "category": "speed",
+      "tier": 3,
+      "cooldown_s": 8.8,
+      "multiplier": 1.91
+    },
+    {
+      "id": "SPD_016",
+      "name": "نبض العجلة",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 9.2,
+      "multiplier": 1.95
+    },
+    {
+      "id": "SPD_017",
+      "name": "سقوط حر سريع",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 9.7,
+      "multiplier": 1.99
+    },
+    {
+      "id": "SPD_018",
+      "name": "تشتيت بصري",
+      "category": "speed",
+      "tier": 4,
+      "cooldown_s": 10.2,
+      "multiplier": 2.03
+    },
+    {
+      "id": "SPD_019",
+      "name": "شعاع الحركة",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 10.6,
+      "multiplier": 2.07
+    },
+    {
+      "id": "SPD_020",
+      "name": "مراوغة الغبار",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 11.1,
+      "multiplier": 2.11
+    },
+    {
+      "id": "SPD_021",
+      "name": "هبوب الخريف",
+      "category": "speed",
+      "tier": 3,
+      "cooldown_s": 11.5,
+      "multiplier": 2.15
+    },
+    {
+      "id": "SPD_022",
+      "name": "تجاوز الزمن",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 12.0,
+      "multiplier": 2.19
+    },
+    {
+      "id": "SPD_023",
+      "name": "وثبة مزدوجة",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 12.4,
+      "multiplier": 2.23
+    },
+    {
+      "id": "SPD_024",
+      "name": "إعصار الرشاقة",
+      "category": "speed",
+      "tier": 4,
+      "cooldown_s": 12.8,
+      "multiplier": 2.27
+    },
+    {
+      "id": "SPD_025",
+      "name": "سهم خاطف",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 13.3,
+      "multiplier": 2.31
+    },
+    {
+      "id": "SPD_026",
+      "name": "وميض النبضة",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 13.8,
+      "multiplier": 2.35
+    },
+    {
+      "id": "SPD_027",
+      "name": "انفجار العجلة",
+      "category": "speed",
+      "tier": 3,
+      "cooldown_s": 14.2,
+      "multiplier": 2.39
+    },
+    {
+      "id": "SPD_028",
+      "name": "خفة الريشة",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 14.7,
+      "multiplier": 2.43
+    },
+    {
+      "id": "SPD_029",
+      "name": "سباق الشرر",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 15.1,
+      "multiplier": 2.47
+    },
+    {
+      "id": "SPD_030",
+      "name": "مطاردة الضوء",
+      "category": "speed",
+      "tier": 4,
+      "cooldown_s": 15.6,
+      "multiplier": 2.51
+    },
+    {
+      "id": "SPD_031",
+      "name": "استجابة فورية",
+      "category": "speed",
+      "tier": 1,
+      "cooldown_s": 16.0,
+      "multiplier": 2.55
+    },
+    {
+      "id": "SPD_032",
+      "name": "دوامة الفرسان",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 16.5,
+      "multiplier": 2.59
+    },
+    {
+      "id": "SPD_033",
+      "name": "تبديل المواقع",
+      "category": "speed",
+      "tier": 3,
+      "cooldown_s": 16.9,
+      "multiplier": 2.63
+    },
+    {
+      "id": "SPD_034",
+      "name": "عاصفة النبض",
+      "category": "speed",
+      "tier": 2,
+      "cooldown_s": 17.4,
+      "multiplier": 2.67
+    },
+    {
+      "id": "SPD_035",
+      "name": "السرعة المطلقة",
+      "category": "speed",
+      "tier": 5,
+      "cooldown_s": 17.8,
+      "multiplier": 2.71
+    },
+    {
+      "id": "SKL_001",
+      "name": "قراءة النوايا",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 3.5,
+      "multiplier": 1.3
+    },
+    {
+      "id": "SKL_002",
+      "name": "صدّ دقيق",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 4.0,
+      "multiplier": 1.34
+    },
+    {
+      "id": "SKL_003",
+      "name": "نقطة ضعف",
+      "category": "skill",
+      "tier": 3,
+      "cooldown_s": 4.4,
+      "multiplier": 1.38
+    },
+    {
+      "id": "SKL_004",
+      "name": "سلسلة الإتقان",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 4.8,
+      "multiplier": 1.42
+    },
+    {
+      "id": "SKL_005",
+      "name": "عكس الهجوم",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 5.3,
+      "multiplier": 1.46
+    },
+    {
+      "id": "SKL_006",
+      "name": "تركيز حاد",
+      "category": "skill",
+      "tier": 4,
+      "cooldown_s": 5.8,
+      "multiplier": 1.5
+    },
+    {
+      "id": "SKL_007",
+      "name": "خدعة التمويه",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 6.2,
+      "multiplier": 1.54
+    },
+    {
+      "id": "SKL_008",
+      "name": "تصويب أعمى",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 6.7,
+      "multiplier": 1.58
+    },
+    {
+      "id": "SKL_009",
+      "name": "توازن الميدان",
+      "category": "skill",
+      "tier": 3,
+      "cooldown_s": 7.1,
+      "multiplier": 1.62
+    },
+    {
+      "id": "SKL_010",
+      "name": "حساب الزوايا",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 7.5,
+      "multiplier": 1.66
+    },
+    {
+      "id": "SKL_011",
+      "name": "إبطال التعاويذ",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 8.0,
+      "multiplier": 1.7
+    },
+    {
+      "id": "SKL_012",
+      "name": "قفل المسار",
+      "category": "skill",
+      "tier": 4,
+      "cooldown_s": 8.4,
+      "multiplier": 1.74
+    },
+    {
+      "id": "SKL_013",
+      "name": "ضربة مرتدة",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 8.9,
+      "multiplier": 1.78
+    },
+    {
+      "id": "SKL_014",
+      "name": "بصيرة المعركة",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 9.4,
+      "multiplier": 1.82
+    },
+    {
+      "id": "SKL_015",
+      "name": "إعادة التموضع",
+      "category": "skill",
+      "tier": 3,
+      "cooldown_s": 9.8,
+      "multiplier": 1.86
+    },
+    {
+      "id": "SKL_016",
+      "name": "نزع السلاح",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 10.2,
+      "multiplier": 1.9
+    },
+    {
+      "id": "SKL_017",
+      "name": "توقيت مثالي",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 10.7,
+      "multiplier": 1.94
+    },
+    {
+      "id": "SKL_018",
+      "name": "نسخ النمط",
+      "category": "skill",
+      "tier": 4,
+      "cooldown_s": 11.2,
+      "multiplier": 1.98
+    },
+    {
+      "id": "SKL_019",
+      "name": "تضخيم الحرجة",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 11.6,
+      "multiplier": 2.02
+    },
+    {
+      "id": "SKL_020",
+      "name": "فخ التكتيك",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 12.1,
+      "multiplier": 2.06
+    },
+    {
+      "id": "SKL_021",
+      "name": "كشف الخفاء",
+      "category": "skill",
+      "tier": 3,
+      "cooldown_s": 12.5,
+      "multiplier": 2.1
+    },
+    {
+      "id": "SKL_022",
+      "name": "ترابط المهارات",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 13.0,
+      "multiplier": 2.14
+    },
+    {
+      "id": "SKL_023",
+      "name": "هدوء العاصفة",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 13.4,
+      "multiplier": 2.18
+    },
+    {
+      "id": "SKL_024",
+      "name": "قطع الإيقاع",
+      "category": "skill",
+      "tier": 4,
+      "cooldown_s": 13.8,
+      "multiplier": 2.22
+    },
+    {
+      "id": "SKL_025",
+      "name": "رماية ثلاثية",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 14.3,
+      "multiplier": 2.26
+    },
+    {
+      "id": "SKL_026",
+      "name": "تكيّف فوري",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 14.8,
+      "multiplier": 2.3
+    },
+    {
+      "id": "SKL_027",
+      "name": "نصل الخبرة",
+      "category": "skill",
+      "tier": 3,
+      "cooldown_s": 15.2,
+      "multiplier": 2.34
+    },
+    {
+      "id": "SKL_028",
+      "name": "استنزاف ذكي",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 15.7,
+      "multiplier": 2.38
+    },
+    {
+      "id": "SKL_029",
+      "name": "تحليل الثغرات",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 16.1,
+      "multiplier": 2.42
+    },
+    {
+      "id": "SKL_030",
+      "name": "مناورة الصفر",
+      "category": "skill",
+      "tier": 4,
+      "cooldown_s": 16.6,
+      "multiplier": 2.46
+    },
+    {
+      "id": "SKL_031",
+      "name": "توحيد الضربات",
+      "category": "skill",
+      "tier": 1,
+      "cooldown_s": 17.0,
+      "multiplier": 2.5
+    },
+    {
+      "id": "SKL_032",
+      "name": "حاسة السابعة",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 17.5,
+      "multiplier": 2.54
+    },
+    {
+      "id": "SKL_033",
+      "name": "إتقان التراجع",
+      "category": "skill",
+      "tier": 3,
+      "cooldown_s": 17.9,
+      "multiplier": 2.58
+    },
+    {
+      "id": "SKL_034",
+      "name": "ضربة الجراح",
+      "category": "skill",
+      "tier": 2,
+      "cooldown_s": 18.4,
+      "multiplier": 2.62
+    },
+    {
+      "id": "SKL_035",
+      "name": "الإتقان المطلق",
+      "category": "skill",
+      "tier": 5,
+      "cooldown_s": 18.8,
+      "multiplier": 2.66
+    }
+  ]
+}

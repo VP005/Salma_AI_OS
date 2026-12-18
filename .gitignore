@@ -26,3 +26,20 @@ vp0_media/
 *.mp3
 *.wav
 *.mp4
+*.bak.*
+vp0_master_backup_*
+1/
+Save As/
+studio_4k_projects/
+archive_shortcuts/
+CEO_AI_ULTIMATE_BACKUP_*
+models/
+incoming_clips/
+*.mkv
+*.mov
+*.bin
+*.gguf
+alt_publisher_fb/
+apex_binaries/
+*.sqlite
+*.db

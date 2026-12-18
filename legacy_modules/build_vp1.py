@@ -1,0 +1,1 @@
+import os, subprocess; os.system("python -m PyInstaller --onefile --noconsole --name=""VP1_Ultimate"" vp1_master.py --clean"); os.system("Copy-Item ""dist\VP1_Ultimate.exe"" -Destination ""$([Environment]::GetFolderPath('Desktop'))\VP1_Ultimate.exe"" -Force")
