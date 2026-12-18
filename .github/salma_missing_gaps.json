@@ -1,0 +1,20 @@
+{
+  "studio": "SALMA STUDIO",
+  "target_branch": "feat/salma-video-studio-core",
+  "pr_number": 3,
+  "workspace_policy": {
+    "root": "E:\\Salma_Workspace",
+    "outputs": "E:\\Salma_Workspace\\outputs\\generated_videos",
+    "forbid_default_c_d_outputs": true,
+    "no_secrets_in_repo": true
+  },
+  "gaps": [
+    { "id": "GAP-01", "area": "one_click_bridge", "status": "missing", "requirement": "Wire UI Generate All/Export directly to build_film()." },
+    { "id": "GAP-02", "area": "4k_8k_chunked_render", "status": "missing", "requirement": "Add 720p/1080p/4K/8K presets with E: space guard and chunk resume." },
+    { "id": "GAP-03", "area": "comfyui_and_http_adapters", "status": "partial", "requirement": "Submit/poll/download, retry/timeout, job_id persistence, safe fallback." },
+    { "id": "GAP-04", "area": "ollama_director_models", "status": "partial", "requirement": "Check active models (>0) and convert Arabic scripts to shot graphs." },
+    { "id": "GAP-05", "area": "arabic_audio_and_srt", "status": "missing", "requirement": "Multi-stem gain/offset, UTF-8 SRT burn-in, graceful font fallback." },
+    { "id": "GAP-06", "area": "continuity_and_scene_graph", "status": "partial", "requirement": "Locked-shot conflict warnings and multi-angle reference bundles." },
+    { "id": "GAP-07", "area": "pytest_and_truthfulness", "status": "missing", "requirement": "Real capability states and E2E/failure pytest coverage." }
+  ]
+}
