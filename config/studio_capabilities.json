@@ -1,0 +1,25 @@
+{
+  "studio": "SALMA STUDIO",
+  "workspace_root": "E:\\Salma_Workspace",
+  "outputs_dir": "E:\\Salma_Workspace\\outputs\\generated_videos",
+  "default_preview": { "width": 1920, "height": 1080, "fps": 24 },
+  "github_sync": {
+    "protected_branch": "main",
+    "staging_prefix": "studio/dev-",
+    "require_ci_pass": true
+  },
+  "features_count": 16,
+  "tools_count": 15,
+  "features": [
+    "ide_mode", "node_scene_graph", "ab_shot_compare", "character_lock",
+    "gravity_engine", "multi_seed_variations", "arabic_vo_sync", "stem_mixer",
+    "chunked_render", "disk_vram_guard", "live_telemetry", "cinema_presets",
+    "auto_issue_pr_draft", "safe_branch_sync", "smoke_test_5s", "director_auto_plan"
+  ],
+  "tools": [
+    "code_editor", "py_compile_ast", "path_guard_scan", "project_spec_validator",
+    "arabic_text_check", "gravity_curves", "keyframe_extractor", "loudness_meter",
+    "capability_prober", "patch_exporter", "storyboard_sheet", "seed_vault",
+    "fallback_simulator", "media_integrity", "release_bundle"
+  ]
+}

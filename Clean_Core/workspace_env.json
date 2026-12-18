@@ -1,0 +1,7 @@
+{
+    "clean_core":  "E:\\Salma_Workspace\\Clean_Core",
+    "outputs_dir":  "E:\\Salma_Workspace\\outputs\\generated_videos",
+    "workspace_root":  "E:\\Salma_Workspace",
+    "ollama_url":  "http://localhost:11434",
+    "ffmpeg_path":  "C:\\Users\\zeghina ahmed\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-9.1-full_build\\bin\\ffmpeg.exe"
+}
