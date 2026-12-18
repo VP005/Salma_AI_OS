@@ -321,19 +321,27 @@ class ComfyUIVideoProvider:
         base_url: str | None = None,
         workflow_path: str | Path | None = None,
         input_map: dict[str, str] | None = None,
+        provider_name: str = "comfyui",
+        workflow_env: str = "SALMA_COMFYUI_WORKFLOW",
+        input_map_env: str = "SALMA_COMFYUI_INPUT_MAP",
+        modes_env: str = "SALMA_COMFYUI_MODES",
         output_dir: str | Path | None = None,
         poll_timeout: float = 60,
         poll_interval: float = 1,
         request_timeout: float = 20,
         on_job_submitted: Callable[[str, GenerationRequest], None] | None = None,
     ) -> None:
+        self.name = provider_name
+        self.workflow_env = workflow_env
+        self.input_map_env = input_map_env
+        self.modes_env = modes_env
         self.base_url = (base_url or os.environ.get(
             "SALMA_COMFYUI_URL", "http://127.0.0.1:8188"
         )).rstrip("/")
         self.workflow_path = Path(
-            workflow_path or os.environ.get("SALMA_COMFYUI_WORKFLOW", "")
+            workflow_path or os.environ.get(workflow_env, "")
         )
-        self.input_map = input_map or self._read_input_map()
+        self.input_map = input_map or self._read_input_map(input_map_env)
         self.output_dir = Path(
             output_dir
             or os.environ.get(
@@ -351,19 +359,19 @@ class ComfyUIVideoProvider:
         self.on_job_submitted = on_job_submitted
 
     @staticmethod
-    def _read_input_map() -> dict[str, str]:
-        raw = os.environ.get("SALMA_COMFYUI_INPUT_MAP", "")
+    def _read_input_map(env_name: str = "SALMA_COMFYUI_INPUT_MAP") -> dict[str, str]:
+        raw = os.environ.get(env_name, "")
         if not raw:
             return {}
         try:
             mapping = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise ValueError("SALMA_COMFYUI_INPUT_MAP must be a JSON object.") from exc
+            raise ValueError(f"{env_name} must be a JSON object.") from exc
         if not isinstance(mapping, dict) or not all(
             isinstance(key, str) and isinstance(value, str)
             for key, value in mapping.items()
         ):
-            raise ValueError("ComfyUI input map must map field names to node.field.")
+            raise ValueError(f"{env_name} must map field names to node.field.")
         return mapping
 
     def health(self, timeout: float = 1.5) -> dict[str, Any]:
@@ -393,7 +401,7 @@ class ComfyUIVideoProvider:
 
     @property
     def supported_modes(self) -> set[str]:
-        configured = os.environ.get("SALMA_COMFYUI_MODES")
+        configured = os.environ.get(self.modes_env)
         if configured:
             return {mode.strip() for mode in configured.split(",") if mode.strip()}
         modes = {"text_to_video"} if "prompt" in self.input_map else set()

@@ -219,6 +219,83 @@ def test_build_film_mocked_ffmpeg_smoke(tmp_path):
     assert output.read_bytes() == b"mock-mp4"
 
 
+def test_video_pipeline_rejects_bad_utf8_and_forbidden_output_drives(tmp_path):
+    script = tmp_path / "story.txt"
+    script.write_bytes(b"\xff")
+    image = tmp_path / "reference.jpg"
+    image.write_bytes(b"image")
+
+    invalid_script = validate_inputs(script, [image], tmp_path / "film.mp4")
+    assert not invalid_script["valid"]
+    assert invalid_script["script_utf8"] is False
+
+    script.write_text("A UTF-8 story", encoding="utf-8")
+    forbidden = validate_inputs(script, [image], "C:/Salma/outputs/film.mp4")
+    assert not forbidden["valid"]
+    assert forbidden["forbidden_drive"] is True
+    assert not Path("C:/Salma/outputs").exists()
+
+
+def test_video_pipeline_project_bridge_forwards_profile_and_fps(tmp_path, monkeypatch):
+    import modules.video_studio.render_engine as render_engine
+
+    script = tmp_path / "story.json"
+    script.write_text("{}", encoding="utf-8")
+    output = tmp_path / "render.mp4"
+    captured = {}
+
+    class FakeRenderEngine:
+        def __init__(self, **kwargs):
+            captured["engine"] = kwargs
+
+        def render_project(self, project, **kwargs):
+            captured["project"] = project
+            captured["render"] = kwargs
+            return {"ok": True, "output_path": str(output), "segments": []}
+
+    monkeypatch.setattr(render_engine, "FFmpegRenderEngine", FakeRenderEngine)
+    result = build_film(
+        script,
+        [],
+        output,
+        ffmpeg_exe="/mock/ffmpeg",
+        render_mode="draft_720p",
+        project_spec=make_project().to_dict(),
+        fps=30,
+    )
+    assert result["ok"] is True
+    assert captured["render"]["profile"] == "draft_720p"
+    assert captured["render"]["fps_override"] == 30
+    assert result["diagnostics"]["fallback_ken_burns"] is False
+
+
+def test_video_pipeline_project_bridge_preserves_engine_failure(tmp_path, monkeypatch):
+    import modules.video_studio.render_engine as render_engine
+
+    script = tmp_path / "story.json"
+    script.write_text("{}", encoding="utf-8")
+
+    class FailedRenderEngine:
+        def __init__(self, **kwargs):
+            pass
+
+        def render_project(self, project, **kwargs):
+            return {"ok": False, "reason": "segment_failed", "diagnostics": {"shot": "shot-1"}}
+
+    monkeypatch.setattr(render_engine, "FFmpegRenderEngine", FailedRenderEngine)
+    result = build_film(
+        script,
+        [],
+        tmp_path / "render.mp4",
+        ffmpeg_exe="/mock/ffmpeg",
+        render_mode="draft_720p",
+        project_spec=make_project().to_dict(),
+    )
+    assert result["ok"] is False
+    assert result["reason"] == "segment_failed"
+    assert result["diagnostics"] == {"shot": "shot-1"}
+
+
 def test_expanded_capabilities_manifest(tmp_path):
     config = Path(__file__).resolve().parents[1] / "config" / "studio_capabilities.json"
     data = json.loads(config.read_text(encoding="utf-8"))
@@ -548,12 +625,13 @@ def test_chapter_render_job_contains_only_selected_scene(tmp_path, monkeypatch):
         lambda payload: captured.update(payload) or {"job_id": "job-test"},
     )
 
-    job = app.enqueue_render({"profile": "draft", "scene_id": "scene-2"})
+    job = app.enqueue_render({"profile": "draft", "scene_id": "scene-2", "fps": 30})
 
     assert job["job_id"] == "job-test"
     assert [shot["shot_id"] for scene in captured["project"]["scenes"] for shot in scene["shots"]] == ["shot-2"]
     assert captured["project"]["timeline"]["shot_order"] == ["shot-2"]
-    assert captured["output_path"].endswith("-scene-2-draft.mp4")
+    assert captured["output_path"].endswith("-scene-2-draft_720p.mp4")
+    assert captured["fps"] == 30
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")

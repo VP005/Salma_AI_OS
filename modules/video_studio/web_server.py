@@ -11,9 +11,11 @@ from http import HTTPStatus
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from pathlib import PureWindowsPath
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from Clean_Core.video_pipeline import build_film
 from .assets import AssetsRegistry
 from .capabilities import capability_profiles
 from .core.asset_library import AssetLibrary
@@ -81,6 +83,26 @@ PROVIDER_TEMPLATES = {
         "credential_env": "SALMA_COMFYUI_URL",
         "api_key_env": "",
         "endpoint_env": "SALMA_COMFYUI_URL",
+        "adapter_ready": False,
+    },
+    "comfyui_wan": {
+        "label": "ComfyUI · Wan 2.2",
+        "credential_env": "SALMA_COMFYUI_URL",
+        "api_key_env": "",
+        "endpoint_env": "SALMA_COMFYUI_URL",
+        "workflow_env": "SALMA_COMFYUI_WAN_WORKFLOW",
+        "input_map_env": "SALMA_COMFYUI_WAN_INPUT_MAP",
+        "modes_env": "SALMA_COMFYUI_WAN_MODES",
+        "adapter_ready": False,
+    },
+    "comfyui_ltx": {
+        "label": "ComfyUI · LTX-2.5",
+        "credential_env": "SALMA_COMFYUI_URL",
+        "api_key_env": "",
+        "endpoint_env": "SALMA_COMFYUI_URL",
+        "workflow_env": "SALMA_COMFYUI_LTX_WORKFLOW",
+        "input_map_env": "SALMA_COMFYUI_LTX_INPUT_MAP",
+        "modes_env": "SALMA_COMFYUI_LTX_MODES",
         "adapter_ready": False,
     },
     "audio_local": {
@@ -216,10 +238,24 @@ class StudioApplication:
 
         profiles = {}
         for name in RENDER_MODES:
-            profiles[name] = validate_render_guards(
+            status = validate_render_guards(
                 name,
                 self.kernel.workspace.root,
             )
+            ffmpeg_ready = self.render_engine.health()["status"] == "ready"
+            is_ai = name in {"ai_provider", "hybrid_fallback"}
+            status["execution_state"] = (
+                "http_provider"
+                if is_ai and any(
+                    item.get("state") == "http_provider"
+                    for item in self.provider_status().values()
+                    if isinstance(item, dict)
+                )
+                else "local_ready"
+                if ffmpeg_ready and status["valid"]
+                else "dry_run_only"
+            )
+            profiles[name] = status
         return {
             "provider_states": ["REAL", "LOCAL_OLLAMA", "FFMPEG", "MOCK", "OFFLINE"],
             "modes": profiles,
@@ -227,7 +263,14 @@ class StudioApplication:
 
     def enqueue_render(self, data: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
-            profile = str(data.get("profile", "draft"))
+            profile = str(data.get("render_mode", data.get("profile", "draft")))
+            if profile == "draft":
+                profile = "draft_720p"
+            elif profile == "final":
+                profile = "cinema_4k"
+            fps = int(data.get("fps", self.project.timeline.fps))
+            if fps not in {24, 30, 60}:
+                raise ValueError("FPS must be 24, 30, or 60.")
             if profile in {"cinema_4k", "master_8k"}:
                 from core.render_modes import validate_render_guards
 
@@ -273,16 +316,16 @@ class StudioApplication:
             validation = self.render_engine.validate_project(render_project, profile)
             if not validation["valid"]:
                 raise ValueError("; ".join(validation["errors"]))
-            resolution, fps = {
-                "draft": (1080, 24),
-                "final": (2160, 24),
-                "draft_720p": (720, 24),
-                "cinema_1080p": (1080, 24),
-                "cinema_4k": (2160, 24),
-                "master_8k": (4320, 24),
-                "ai_provider": (1080, 24),
-                "hybrid_fallback": (1080, 24),
-                "offline_ken_burns": (1080, 24),
+            resolution = {
+                "draft": 1080,
+                "final": 2160,
+                "draft_720p": 720,
+                "cinema_1080p": 1080,
+                "cinema_4k": 2160,
+                "master_8k": 4320,
+                "ai_provider": 1080,
+                "hybrid_fallback": 1080,
+                "offline_ken_burns": 1080,
             }[profile]
             scene_suffix = (
                 "-" + "".join(char if char.isalnum() or char in "-_" else "_" for char in str(scene_id))
@@ -296,20 +339,45 @@ class StudioApplication:
                     / f"{self.project.project_id}{scene_suffix}-{profile}.mp4"
                 )
             )
+            if _is_forbidden_windows_path(output_path):
+                raise ValueError("Export path must not use C: or D:; use the configured workspace output directory.")
+            if os.name == "nt" and not _is_under_workspace(output_path, self.kernel.workspace.root):
+                raise ValueError("Export path must remain under E:\\Salma_Workspace.")
             self.project.export["render_profile"] = profile
             self.project.export["resolution"] = resolution
             self.project.export["output_path"] = output_path
             self.project.timeline.fps = fps
             self._save()
-            return self.render_queue.enqueue(
+            queued = self.render_queue.enqueue(
                 {
                     "project": render_project.to_dict(),
                     "profile": profile,
+                    "fps": fps,
                     "output_path": output_path,
                     "chunk_size": int(data.get("chunk_size", 4)),
                     "scene_id": scene_id,
                 }
             )
+            selected_shots = {
+                item.shot_id
+                for scene in self.project.scenes
+                if not scene_id or scene.scene_id == scene_id
+                for item in scene.shots
+            }
+            for shot in self.project.all_shots():
+                if shot.shot_id in selected_shots:
+                    shot.render_job_id = queued["job_id"]
+            self.project.export.setdefault("render_jobs", []).append(
+                {
+                    "job_id": queued["job_id"],
+                    "profile": profile,
+                    "fps": fps,
+                    "scene_id": scene_id,
+                    "status": queued.get("status", "queued"),
+                }
+            )
+            self._save()
+            return queued
 
     def _run_render_job(
         self,
@@ -319,18 +387,41 @@ class StudioApplication:
     ) -> dict[str, Any]:
         project = ProjectSpec.from_dict(payload["project"])
         try:
-            result = self.render_engine.render_project(
-                project,
-                output_path=payload["output_path"],
-                profile=payload["profile"],
+            references = self._reference_paths(project)
+            result = build_film(
+                self.project_path,
+                references,
+                payload["output_path"],
+                ffmpeg_exe=self.render_engine.ffmpeg_path,
+                render_mode=payload["profile"],
+                project_spec=project.to_dict(),
+                fps=payload.get("fps"),
                 progress=progress,
                 cancelled=cancelled,
-                chunk_size=payload.get("chunk_size", 4),
+                workspace_config=self.kernel.workspace.config_path,
             )
+            if not result.get("ok"):
+                raise RenderError(
+                    result.get("diagnostics", {}).get("error")
+                    or result.get("reason", "Render pipeline failed.")
+                )
+            # The Clean_Core bridge calls the same resumable engine; preserve
+            # diagnostics and job identity in the project snapshot.
+            project.export["last_pipeline_diagnostics"] = result.get("diagnostics", {})
         except RenderCancelled:
             raise
-        except RenderError:
+        except RenderError as exc:
+            with self.lock:
+                if self.project.project_id == project.project_id:
+                    for shot in self.project.all_shots():
+                        if shot.render_job_id and shot.render_job_id == payload.get("render_job_id"):
+                            shot.errors.append(
+                                {"type": type(exc).__name__, "message": str(exc)}
+                            )
+                    self._save()
             raise
+        except Exception as exc:
+            raise RenderError(f"Clean_Core render pipeline failed: {exc}") from exc
         with self.lock:
             if self.project.project_id == project.project_id:
                 self.project.export["last_render"] = {
@@ -341,6 +432,35 @@ class StudioApplication:
                 }
                 self._save()
         return result
+
+    def _reference_paths(self, project: ProjectSpec) -> list[str]:
+        latest_assets = {
+            asset.asset_id: asset
+            for asset in sorted(project.assets, key=lambda item: item.version)
+        }
+        paths = []
+        for shot in project.all_shots():
+            for value in [
+                shot.start_frame,
+                *shot.input_frames,
+                *[
+                    uri
+                    for asset_id in shot.asset_refs
+                    if asset_id in latest_assets
+                    for uri in [
+                        latest_assets[asset_id].views.get("front"),
+                        latest_assets[asset_id].uri,
+                        *latest_assets[asset_id].views.values(),
+                    ]
+                ],
+            ]:
+                path = self.render_engine.resolve_media_path(value)
+                if path and path.is_file() and path.suffix.casefold() in {
+                    ".jpg", ".jpeg", ".png", ".webp", ".bmp",
+                }:
+                    paths.append(str(path))
+                    break
+        return paths
 
     def create_project(self, data: dict[str, Any]) -> dict[str, Any]:
         scenario = data.get("scenario", "")
@@ -450,6 +570,8 @@ class StudioApplication:
         services = {
             "ollama": ollama,
             "comfyui": comfy,
+            "comfyui_wan": self._comfy_provider("comfyui_wan").health(),
+            "comfyui_ltx": self._comfy_provider("comfyui_ltx").health(),
             "ffmpeg": ffmpeg,
             "tts": audio["tts"],
             "music": audio["music"],
@@ -651,7 +773,7 @@ class StudioApplication:
 
     def update_provider_settings(self, data: dict[str, Any]) -> dict[str, Any]:
         allowed_by_kind = {
-            "video": {"mock", "dry_run", "kling", "wan", "veo", "local", "comfyui", "ffmpeg_image_motion"},
+            "video": {"mock", "dry_run", "kling", "wan", "veo", "local", "comfyui", "comfyui_wan", "comfyui_ltx", "ffmpeg_image_motion"},
             "image": {"mock", "dry_run", "kling", "wan", "local"},
             "audio": {"mock", "dry_run", "audio_local", "local"},
         }
@@ -691,6 +813,8 @@ class StudioApplication:
                     "veo",
                     "local",
                     "comfyui",
+                    "comfyui_wan",
+                    "comfyui_ltx",
                     "ffmpeg_image_motion",
                 }
                 unknown_providers = set(routing.values()) - valid_providers
@@ -736,13 +860,13 @@ class StudioApplication:
         }
         for key, template in PROVIDER_TEMPLATES.items():
             endpoint_env = template["endpoint_env"]
-            if key == "comfyui":
-                comfy = ComfyUIVideoProvider()
+            if key.startswith("comfyui"):
+                comfy = self._comfy_provider(key)
                 result[key] = {
                     **template,
                     "active": self.project.provider_settings.get("video") == key,
                     "credential_present": False,
-                    "endpoint_present": bool(os.environ.get("SALMA_COMFYUI_URL")),
+                    "endpoint_present": bool(os.environ.get(endpoint_env)),
                     "workflow_configured": comfy.workflow_path.is_file(),
                     "input_mapping_configured": "prompt" in comfy.input_map,
                     "modes": sorted(comfy.supported_modes),
@@ -750,6 +874,13 @@ class StudioApplication:
                         comfy.workflow_path.is_file()
                         and "prompt" in comfy.input_map
                         and bool(comfy.supported_modes)
+                    ),
+                    "state": (
+                        "local_ready"
+                        if comfy.workflow_path.is_file()
+                        and "prompt" in comfy.input_map
+                        and bool(comfy.supported_modes)
+                        else "dry_run_only"
                     ),
                 }
                 continue
@@ -761,14 +892,19 @@ class StudioApplication:
                 "adapter_ready": bool(os.environ.get(endpoint_env)),
                 "fallback_provider": "ffmpeg_image_motion",
                 "fallback_available": self.render_engine.health()["status"] == "ready",
+                "state": (
+                    "http_provider"
+                    if os.environ.get(endpoint_env, "").strip()
+                    else "dry_run_only"
+                ),
             }
         return result
 
     def export_render(self, data: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             resolution = int(data.get("resolution", self.project.export.get("resolution", 1080)))
-            if resolution not in {720, 1080, 2160}:
-                raise ValueError("Resolution must be 720, 1080, or 2160.")
+            if resolution not in {720, 1080, 2160, 4320}:
+                raise ValueError("Resolution must be 720, 1080, 2160, or 4320.")
             current = self.project.timeline
             self.project.timeline = Timeline(
                 shot_order=current.shot_order,
@@ -1056,11 +1192,13 @@ class StudioApplication:
             )
             if "resolution" in data:
                 resolution = int(data["resolution"])
-                if resolution not in {720, 1080, 2160}:
-                    raise ValueError("Resolution must be 720, 1080, or 2160.")
+                if resolution not in {720, 1080, 2160, 4320}:
+                    raise ValueError("Resolution must be 720, 1080, 2160, or 4320.")
                 self.project.export["resolution"] = resolution
             if "output_path" in data:
                 self.project.export["output_path"] = str(data["output_path"])
+            if "render_profile" in data:
+                self.project.export["render_profile"] = str(data["render_profile"])
             self.project.timeline = timeline
             self._save()
             return self.state()
@@ -1075,9 +1213,10 @@ class StudioApplication:
         for key, template in PROVIDER_TEMPLATES.items():
             if key == "audio_local":
                 continue
-            if key == "comfyui":
-                provider_map[key] = ComfyUIVideoProvider(
-                    on_job_submitted=self._on_comfy_job_submitted
+            if key.startswith("comfyui"):
+                provider_map[key] = self._comfy_provider(
+                    key,
+                    on_job_submitted=self._on_comfy_job_submitted,
                 )
             else:
                 endpoint_env = template["endpoint_env"]
@@ -1091,7 +1230,7 @@ class StudioApplication:
                     provider_map[key] = UnavailableVideoProvider(
                         template["label"], template["credential_env"]
                     )
-            if key in {"comfyui", "kling", "wan", "veo", "local"}:
+            if key in {"comfyui", "comfyui_wan", "comfyui_ltx", "kling", "wan", "veo", "local"}:
                 provider_map[key] = FallbackVideoProvider(
                     provider_map[key],
                     self.provider_registry.get("ffmpeg_image_motion"),
@@ -1115,6 +1254,16 @@ class StudioApplication:
             self.assembler.router = per_shot
         else:
             self.assembler.router = GenerationRouter(default_provider)
+
+    def _comfy_provider(self, key: str, **kwargs: Any) -> ComfyUIVideoProvider:
+        template = PROVIDER_TEMPLATES[key]
+        return ComfyUIVideoProvider(
+            provider_name=key,
+            workflow_env=template.get("workflow_env", "SALMA_COMFYUI_WORKFLOW"),
+            input_map_env=template.get("input_map_env", "SALMA_COMFYUI_INPUT_MAP"),
+            modes_env=template.get("modes_env", "SALMA_COMFYUI_MODES"),
+            on_job_submitted=kwargs.get("on_job_submitted"),
+        )
 
     def _on_comfy_job_submitted(self, job_id: str, request: Any) -> None:
         with self.lock:
@@ -1154,6 +1303,22 @@ class StudioApplication:
 
     def _save(self) -> None:
         save_project(self.project, self.project_path)
+
+
+def _is_forbidden_windows_path(value: str | Path) -> bool:
+    return PureWindowsPath(str(value)).drive.lower() in {"c:", "d:"}
+
+
+def _is_under_workspace(value: str | Path, workspace: str | Path) -> bool:
+    requested = PureWindowsPath(str(value))
+    root = PureWindowsPath(str(workspace))
+    if not requested.drive or requested.drive.lower() != root.drive.lower():
+        return False
+    try:
+        requested.relative_to(root)
+    except ValueError:
+        return False
+    return True
 
 
 def _storyboard_html(project: ProjectSpec) -> str:

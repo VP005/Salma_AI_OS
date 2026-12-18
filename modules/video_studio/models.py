@@ -85,6 +85,7 @@ class Shot:
     warnings: list[dict[str, str]] = field(default_factory=list)
     variants: list[dict[str, Any]] = field(default_factory=list)
     job_id: str | None = None
+    render_job_id: str | None = None
     batch_id: str | None = None
     last_provider: str | None = None
 
@@ -184,8 +185,8 @@ class Timeline:
     def __post_init__(self) -> None:
         if self.aspect_ratio not in ASPECT_RATIOS:
             raise ValueError(f"Unsupported aspect ratio: {self.aspect_ratio}")
-        if self.fps not in {24, 25, 30, 60}:
-            raise ValueError("Timeline FPS must be 24, 25, 30, or 60.")
+        if self.fps not in {24, 30, 60}:
+            raise ValueError("Timeline FPS must be 24, 30, or 60.")
         if self.upscale not in {None, "2x", "4x"}:
             raise ValueError("Upscale must be 2x, 4x, or disabled.")
 

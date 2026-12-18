@@ -42,12 +42,16 @@ class FFmpegRenderEngine:
             or os.environ.get("SALMA_WORKSPACE_ROOT")
             or self.workspace_config.get("workspace_root")
         )
+        if os.name != "nt" and _has_windows_drive(configured_root):
+            configured_root = None
         self.workspace_root = Path(configured_root).expanduser() if configured_root else _default_workspace()
         generated_dir = (
             self.workspace_config.get("generated_video_dir")
             or self.workspace_config.get("outputs_dir")
             or os.environ.get("SALMA_GENERATED_VIDEO_DIR")
         )
+        if os.name != "nt" and _has_windows_drive(generated_dir):
+            generated_dir = None
         self.output_dir = (
             Path(generated_dir).expanduser()
             if generated_dir
@@ -131,7 +135,7 @@ class FFmpegRenderEngine:
             "offline_ken_burns",
         }
         if profile not in {"draft", "final"} | omni_profiles:
-            errors.append("Render profile must be draft or final.")
+            errors.append("Render profile is unsupported.")
         if not project.all_shots():
             errors.append("Project has no shots.")
         errors.extend(project.validate())
@@ -214,6 +218,7 @@ class FFmpegRenderEngine:
         cancelled: Callable[[], bool] | None = None,
         chunk_size: int = 4,
         burn_subtitles: bool = True,
+        fps_override: int | None = None,
     ) -> dict[str, Any]:
         profile_config = {
             "draft": (1080, 24),
@@ -227,15 +232,19 @@ class FFmpegRenderEngine:
             "offline_ken_burns": (1080, 24),
         }
         if profile not in profile_config:
-            raise ValueError("Render profile must be draft or final.")
+            raise ValueError("Render profile is unsupported.")
+        if fps_override is not None and fps_override not in {24, 30, 60}:
+            raise ValueError("FPS must be 24, 30, or 60.")
         validation = self.validate_project(project, profile)
         if not validation["valid"]:
             raise RenderError("; ".join(validation["errors"]))
         resolution, fps = profile_config[profile]
+        fps = fps_override or fps
         self.output_dir.mkdir(parents=True, exist_ok=True)
         destination = Path(output_path) if output_path else self.output_dir / (
             f"{_safe_stem(project.title)}-{profile}.mp4"
         )
+        _validate_destination(destination, self.workspace_root)
         destination.parent.mkdir(parents=True, exist_ok=True)
         scratch = self.output_dir / "work" / project.project_id / profile
         scratch.mkdir(parents=True, exist_ok=True)
@@ -253,34 +262,42 @@ class FFmpegRenderEngine:
                     raise RenderCancelled("Render job was cancelled.")
                 clip_path = scratch / f"{_safe_stem(shot.shot_id)}.mp4"
                 original = self._existing_clip(shot)
-                if original:
+                if clip_path.is_file() and clip_path.stat().st_size > 0:
+                    shot.output_uri = str(clip_path)
+                elif original:
                     shot.output_uri = str(original)
                 else:
-                    still = self._reference_image(working, shot, latest_assets)
-                    if still is None:
-                        raise RenderError(
-                            f"Shot {shot.shot_id} has no renderable clip or local image reference."
-                        )
-                    self._render_still(
-                        still,
-                        clip_path,
-                        shot.duration_sec,
-                        resolution,
-                        working.timeline.aspect_ratio,
-                        fps,
-                        shot.generation_params.get(
-                            "camera_motion", working.style.camera_motion
-                        ),
-                        cancelled,
-                        motion_seed=MotionEngine().parameters(working, shot)["seed"],
-                        camera_shake=float(
-                            shot.generation_params.get(
-                                "camera_shake", working.style.camera_shake
+                    try:
+                        still = self._reference_image(working, shot, latest_assets)
+                        if still is None:
+                            raise RenderError(
+                                f"Shot {shot.shot_id} has no renderable clip or local image reference."
                             )
-                        ),
-                        easing=str(shot.generation_params.get("easing", "smoothstep")),
-                    )
-                    shot.output_uri = str(clip_path)
+                        self._render_still(
+                            still,
+                            clip_path,
+                            shot.duration_sec,
+                            resolution,
+                            working.timeline.aspect_ratio,
+                            fps,
+                            shot.generation_params.get(
+                                "camera_motion", working.style.camera_motion
+                            ),
+                            cancelled,
+                            motion_seed=MotionEngine().parameters(working, shot)["seed"],
+                            camera_shake=float(
+                                shot.generation_params.get(
+                                    "camera_shake", working.style.camera_shake
+                                )
+                            ),
+                            easing=str(shot.generation_params.get("easing", "smoothstep")),
+                        )
+                        shot.output_uri = str(clip_path)
+                    except Exception as exc:
+                        shot.errors.append(
+                            {"type": type(exc).__name__, "message": str(exc)}
+                        )
+                        raise
                 completed = ordered.index(shot) + 1
                 if progress:
                     progress(
@@ -312,8 +329,14 @@ class FFmpegRenderEngine:
                 encoding="utf-8",
                 newline="\n",
             )
-            if burn_subtitles:
-                command = _burn_subtitle_filter(command, subtitle_path)
+            subtitle_text = "\n".join(
+                str(cue.get("text", "")) for cue in render_plan["subtitle_cues"]
+            )
+            has_arabic = any("\u0600" <= char <= "\u06ff" for char in subtitle_text)
+            font_path = _discover_arabic_font() if has_arabic else None
+            burn_available = not has_arabic or font_path is not None
+            if burn_subtitles and burn_available:
+                command = _burn_subtitle_filter(command, subtitle_path, font_path)
                 command = [arg for arg in command if arg not in {"-c:s", "mov_text"}]
         if cancelled and cancelled():
             raise RenderCancelled("Render job was cancelled.")
@@ -345,6 +368,16 @@ class FFmpegRenderEngine:
             "ffmpeg_path": self.ffmpeg_path,
             "command": command,
             "bytes_written": destination.stat().st_size,
+            "subtitle_diagnostics": {
+                "arabic_detected": bool(render_plan["subtitle_cues"]) and has_arabic,
+                "font_path": font_path,
+                "burned_in": bool(render_plan["subtitle_cues"]) and burn_subtitles and burn_available,
+                "fallback": (
+                    "UTF-8 SRT sidecar retained because no Arabic-capable font was found."
+                    if has_arabic and not font_path
+                    else None
+                ),
+            } if render_plan["subtitle_cues"] else {"burned_in": False},
         }
 
     def generate_still_motion(
@@ -646,7 +679,11 @@ def _safe_stem(value: str) -> str:
     return normalized[:80] or "salma-film"
 
 
-def _burn_subtitle_filter(command: list[str], subtitle_path: Path) -> list[str]:
+def _burn_subtitle_filter(
+    command: list[str],
+    subtitle_path: Path,
+    font_path: str | None = None,
+) -> list[str]:
     if "-filter_complex" not in command:
         return command
     index = command.index("-filter_complex") + 1
@@ -654,9 +691,11 @@ def _burn_subtitle_filter(command: list[str], subtitle_path: Path) -> list[str]:
     path = subtitle_path.as_posix().replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     if "[vout]" not in graph:
         raise RenderError("FFmpeg render graph has no video output for subtitles.")
+    font_directory = Path(font_path).parent.as_posix().replace(":", "\\:")
+    fontsdir = f":fontsdir='{font_directory}'" if font_path else ""
     graph = graph.replace(
         "[vout]",
-        f"subtitles=filename='{path}':charenc=UTF-8[vburn]",
+        f"subtitles=filename='{path}':charenc=UTF-8{fontsdir}[vburn]",
     )
     command[index] = graph
     video_map = command.index("-map")
@@ -675,3 +714,32 @@ def _burn_subtitle_filter(command: list[str], subtitle_path: Path) -> list[str]:
         if value not in {"-c:s", "mov_text"}
     ]
     return command
+
+
+def _has_windows_drive(value: Any) -> bool:
+    return isinstance(value, str) and len(value) > 1 and value[1] == ":"
+
+
+def _validate_destination(destination: Path, workspace_root: Path) -> None:
+    from pathlib import PureWindowsPath
+
+    requested = PureWindowsPath(str(destination))
+    if requested.drive.lower() in {"c:", "d:"}:
+        raise RenderError("Output on C: or D: is forbidden; configure E:\\Salma_Workspace.")
+    if os.name == "nt":
+        workspace = PureWindowsPath(str(workspace_root))
+        if not requested.drive or requested.drive.lower() != workspace.drive.lower():
+            raise RenderError(f"Output must stay on workspace drive {workspace.drive}.")
+        try:
+            requested.relative_to(workspace)
+        except ValueError as exc:
+            raise RenderError(f"Output must stay under {workspace_root}.") from exc
+
+
+def _discover_arabic_font() -> str | None:
+    try:
+        from core.arabic_media import find_font
+
+        return find_font()
+    except (ImportError, OSError, subprocess.SubprocessError):
+        return None

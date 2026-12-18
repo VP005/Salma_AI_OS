@@ -70,6 +70,7 @@ class RenderQueue:
 
     def enqueue(self, payload: dict[str, Any]) -> dict[str, Any]:
         job_id = f"render_{uuid.uuid4().hex[:16]}"
+        payload = {**payload, "render_job_id": job_id}
         now = _now()
         with self._connect() as connection:
             connection.execute(

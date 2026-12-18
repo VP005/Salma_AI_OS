@@ -183,8 +183,8 @@ class TimelineAssembler:
         }
         width, height = dimensions[project.timeline.aspect_ratio]
         resolution = int(project.export.get("resolution", 1080))
-        if resolution not in {720, 1080, 2160}:
-            raise ValueError("Resolution must be 720, 1080, or 2160.")
+        if resolution not in {720, 1080, 2160, 4320}:
+            raise ValueError("Resolution must be 720, 1080, 2160, or 4320.")
         resolution_factor = resolution / 1080
         width, height = int(width * resolution_factor), int(height * resolution_factor)
         inputs: list[dict[str, Any]] = []

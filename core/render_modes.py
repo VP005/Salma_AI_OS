@@ -9,7 +9,7 @@ from typing import Any
 
 RENDER_MODES = {
     "draft_720p": {"width": 1280, "height": 720, "fps": 24, "provider": "FFMPEG", "min_free_gb": 2, "min_vram_gb": 0},
-    "cinema_1080p": {"width": 1920, "height": 1080, "fps": 24, "provider": "FFMPEG", "min_free_gb": 4, "min_vram_gb": 2},
+    "cinema_1080p": {"width": 1920, "height": 1080, "fps": 24, "provider": "FFMPEG", "min_free_gb": 4, "min_vram_gb": 0},
     "cinema_4k": {"width": 3840, "height": 2160, "fps": 24, "provider": "HYBRID", "min_free_gb": 20, "min_vram_gb": 8},
     "master_8k": {"width": 7680, "height": 4320, "fps": 24, "provider": "HYBRID", "min_free_gb": 80, "min_vram_gb": 16},
     "ai_provider": {"width": 1920, "height": 1080, "fps": 24, "provider": "REAL", "min_free_gb": 10, "min_vram_gb": 8},

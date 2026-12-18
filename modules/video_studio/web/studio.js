@@ -4,6 +4,19 @@ let state;
 let toastTimer;
 let partialSceneId = null;
 let renderPollTimer = null;
+let renderModeStates = {};
+
+const renderDimensions = {
+  draft: 1080,
+  final: 2160,
+  draft_720p: 720,
+  cinema_1080p: 1080,
+  cinema_4k: 2160,
+  master_8k: 4320,
+  ai_provider: 1080,
+  hybrid_fallback: 1080,
+  offline_ken_burns: 1080,
+};
 
 async function request(path, options = {}) {
   let response;
@@ -82,7 +95,7 @@ function render() {
   $("#fps").value = String(project.timeline.fps);
   $("#export-aspect").value = project.timeline.aspect_ratio;
   $("#upscale").value = project.timeline.upscale || "";
-  $("#resolution").value = String(project.export.resolution || 1080);
+  $("#resolution").value = String(project.export.resolution || renderDimensions[project.export.render_profile] || 1080);
   $("#output-path").value = project.export.output_path || "";
   $("#render-profile").value = project.export.render_profile || "draft";
   renderAssets();
@@ -91,6 +104,7 @@ function render() {
   renderTimeline();
   renderStyle();
   renderProviders();
+  renderModeControls();
 }
 
 function renderServiceBadges(health) {
@@ -126,9 +140,11 @@ async function refreshServiceStatus() {
   ]);
   renderServiceBadges(health);
   renderDevtoolsStatus(tools);
+  renderModeStates = renderModes.modes || {};
   const modeCount = Object.keys(renderModes.modes || {}).length;
   $("#render-modes-status").textContent =
     `${modeCount} render modes registered · guard: disk/VRAM checked before 4K/8K`;
+  renderModeControls();
   return health;
 }
 
@@ -256,16 +272,17 @@ function renderProviders() {
     ["Image", providers.image || "mock"],
     ["Audio", providers.audio || "mock"],
   ];
-  const templateNotes = configured
-    .filter(([, key]) => !["mock", "dry_run"].includes(key))
-    .map(([kind, key]) => {
+  const templateNotes = configured.map(([kind, key]) => {
+      if (["mock", "dry_run"].includes(key)) {
+        return `${kind}: ${key === "mock" ? "dry_run_only" : "dry_run_only"} · no media generation`;
+      }
       const info = state.provider_templates?.[key];
       return info
-        ? `${kind}: ${info.label} template · adapter ${info.adapter_ready ? "ready" : "not installed"} · env credential ${info.credential_present ? "present" : "missing"}`
+        ? `${kind}: ${info.label} · ${info.state || "dry_run_only"} · ${info.adapter_ready ? "adapter ready" : "workflow/endpoint not configured"}`
         : `${kind}: unsupported provider template`;
     });
   $("#provider-note").textContent = templateNotes.length
-    ? `${templateNotes.join(" · ")}. Secrets are never stored in the project.`
+    ? `${templateNotes.join(" · ")}. API keys are read from environment variables only.`
     : "Mock/dry-run runs locally. External templates need an endpoint and optional API key environment variable.";
   const videoProvider = providers.video || "mock";
   $("#provider-badge-text").textContent =
@@ -287,6 +304,24 @@ function renderProviders() {
       return `${capability.label}: ${capability.status.replaceAll("_", " ")} — ${capability.note}`;
     }).join(" · ")
     : "Capability status unavailable.";
+}
+
+function renderModeControls() {
+  const profile = $("#render-profile").value;
+  const modeState = renderModeStates[profile]?.execution_state || "dry_run_only";
+  const button = $("#run-render");
+  button.dataset.state = modeState;
+  button.title = `Render capability: ${modeState}`;
+  button.textContent = `Create export · ${modeState}`;
+  const generate = $("#generate-all");
+  if (generate) {
+    const provider = state?.project?.provider_settings?.video || "mock";
+    const providerState = state?.provider_templates?.[provider]?.state
+      || (["mock", "dry_run"].includes(provider) ? "dry_run_only" : "http_provider");
+    generate.dataset.state = providerState;
+    generate.title = `Generation capability: ${providerState}`;
+    generate.textContent = `Generate full film · ${providerState}`;
+  }
 }
 
 function renderScenes() {
@@ -510,7 +545,7 @@ sceneList.addEventListener("click", async (event) => {
     try {
       const result = await mutate(`/api/scenes/${encodeURIComponent(chapterButton.dataset.buildScene)}/build`, "POST", {});
       notify(`Chapter complete · ${result.build.generated.length} generated`);
-    } catch {}
+    } catch (error) { notify(error.message, true); }
     finally { setBusy(false); }
     return;
   }
@@ -523,7 +558,7 @@ sceneList.addEventListener("click", async (event) => {
         "POST",
         {},
       );
-    } catch {}
+    } catch (error) { notify(error.message, true); }
     return;
   }
   const button = event.target.closest("[data-action]");
@@ -560,7 +595,7 @@ sceneList.addEventListener("click", async (event) => {
       const current = state.project.scenes.flatMap((scene) => scene.shots).find((shot) => shot.shot_id === shotId);
       await mutate(`/api/shots/${encodeURIComponent(shotId)}/lock`, "POST", { locked: current.status !== "locked" });
     }
-  } catch {}
+  } catch (error) { notify(error.message, true); }
   finally { setBusy(false); }
 });
 
@@ -568,7 +603,7 @@ $("#asset-list").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-delete-asset]");
   if (!button || !confirm("Remove this asset from the project?")) return;
   try { await mutate(`/api/assets/${encodeURIComponent(button.dataset.deleteAsset)}`, "DELETE"); }
-  catch {}
+  catch (error) { notify(error.message, true); }
 });
 $("#add-audio-toggle").addEventListener("click", () => $("#audio-form").classList.toggle("hidden"));
 $("#audio-form").addEventListener("submit", async (event) => {
@@ -586,7 +621,7 @@ $("#audio-form").addEventListener("submit", async (event) => {
     event.currentTarget.elements.offset_sec.value = "0";
     event.currentTarget.elements.gain_db.value = "0";
     $("#audio-form").classList.add("hidden");
-  } catch {}
+  } catch (error) { notify(error.message, true); }
 });
 $("#audio-tracks").addEventListener("click", async (event) => {
   const generate = event.target.closest("[data-generate-audio]");
@@ -594,7 +629,7 @@ $("#audio-tracks").addEventListener("click", async (event) => {
     setBusy(true);
     try {
       await mutate(`/api/audio/${encodeURIComponent(generate.dataset.generateAudio)}/generate`, "POST", {});
-    } catch {}
+    } catch (error) { notify(error.message, true); }
     finally { setBusy(false); }
     return;
   }
@@ -616,11 +651,11 @@ $("#audio-tracks").addEventListener("click", async (event) => {
         duration_sec: number(".audio-edit-duration"),
         gain_db: number(".audio-edit-gain"),
       });
-    } catch {}
+    } catch (error) { notify(error.message, true); }
     return;
   }
   const button = event.target.closest("[data-delete-audio]");
-  if (button) try { await mutate(`/api/audio/${encodeURIComponent(button.dataset.deleteAudio)}`, "DELETE"); } catch {}
+  if (button) try { await mutate(`/api/audio/${encodeURIComponent(button.dataset.deleteAudio)}`, "DELETE"); } catch (error) { notify(error.message, true); }
 });
 
 let exportSave;
@@ -633,11 +668,12 @@ function queueExportSave() {
         fps: Number($("#fps").value),
         upscale: $("#upscale").value,
         resolution: Number($("#resolution").value),
+        render_profile: $("#render-profile").value,
         output_path: $("#output-path").value,
       });
       $("#render-plan").textContent = JSON.stringify(state.render_plan, null, 2);
       $("#aspect-ratio").value = $("#export-aspect").value;
-    } catch {}
+    } catch (error) { notify(error.message, true); }
   }, 200);
 }
 $("#aspect-ratio").addEventListener("change", () => {
@@ -651,6 +687,19 @@ $("#export-aspect").addEventListener("change", () => {
 });
 $("#upscale").addEventListener("change", queueExportSave);
 $("#resolution").addEventListener("change", () => {
+  const resolutionMode = {
+    720: "draft_720p",
+    1080: "cinema_1080p",
+    2160: "cinema_4k",
+    4320: "master_8k",
+  };
+  $("#render-profile").value = resolutionMode[Number($("#resolution").value)] || "cinema_1080p";
+  renderModeControls();
+  queueExportSave();
+});
+$("#render-profile").addEventListener("change", () => {
+  $("#resolution").value = String(renderDimensions[$("#render-profile").value] || 1080);
+  renderModeControls();
   queueExportSave();
 });
 $("#export-button").addEventListener("click", () => {
@@ -680,7 +729,18 @@ $("#generate-all").addEventListener("click", async () => {
     if (build.build.failed.length) {
       throw new Error(`${build.build.failed.length} shot(s) failed generation. Review shot errors before rendering.`);
     }
-    const profile = state.project.export.render_profile || "draft";
+    const profile = $("#render-profile").value || state.project.export.render_profile || "draft_720p";
+    const fps = Number($("#fps").value);
+    await request("/api/export", {
+      method: "POST",
+      body: JSON.stringify({
+        render_profile: profile,
+        resolution: renderDimensions[profile] || 720,
+        fps,
+        aspect_ratio: $("#export-aspect").value,
+        output_path: $("#output-path").value || state.project.export.output_path,
+      }),
+    });
     const validation = await request("/api/render/validate", {
       method: "POST",
       body: JSON.stringify({ profile }),
@@ -692,6 +752,8 @@ $("#generate-all").addEventListener("click", async () => {
       method: "POST",
       body: JSON.stringify({
         profile,
+        render_mode: profile,
+        fps,
         output_path: state.project.export.output_path || undefined,
       }),
     });
@@ -742,7 +804,7 @@ $("#style-form").addEventListener("submit", async (event) => {
     data[key] = Number(data[key]);
   }
   try { await mutate("/api/style", "POST", data); }
-  catch {}
+  catch (error) { notify(error.message, true); }
 });
 $("#provider-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -756,7 +818,7 @@ $("#provider-form").addEventListener("submit", async (event) => {
     extend: $("#route-extend").value,
   };
   try { await mutate("/api/providers", "POST", data); }
-  catch {}
+  catch (error) { notify(error.message, true); }
 });
 
 $("#health-check").addEventListener("click", async () => {
@@ -790,14 +852,16 @@ $("#health-check").addEventListener("click", async () => {
 $("#run-render").addEventListener("click", async () => {
   const dryRun = $("#render-mode").value === "true";
   const profile = $("#render-profile").value;
+  const fps = Number($("#fps").value);
+  const resolution = renderDimensions[profile] || Number($("#resolution").value);
   $("#render-status").textContent = dryRun ? "Preparing a dry-run render plan…" : "Checking render inputs…";
   try {
     await request("/api/export", {
       method: "POST",
       body: JSON.stringify({
         aspect_ratio: $("#export-aspect").value,
-        fps: Number($("#fps").value),
-        resolution: profile === "final" ? 2160 : 1080,
+        fps,
+        resolution,
         upscale: $("#upscale").value,
         output_path: $("#output-path").value,
         render_profile: profile,
@@ -815,6 +879,8 @@ $("#run-render").addEventListener("click", async () => {
         method: "POST",
         body: JSON.stringify({
           profile,
+          render_mode: profile,
+          fps,
           output_path: partialSceneId ? undefined : $("#output-path").value || undefined,
           scene_id: partialSceneId,
         }),
@@ -833,8 +899,8 @@ $("#run-render").addEventListener("click", async () => {
         dry_run: true,
         output_path: $("#output-path").value,
         aspect_ratio: $("#export-aspect").value,
-        fps: Number($("#fps").value),
-        resolution: profile === "final" ? 2160 : 1080,
+        fps,
+        resolution,
         upscale: $("#upscale").value,
         scene_id: partialSceneId,
       }),

@@ -17,6 +17,7 @@ class WorkspaceConfig:
     root: Path
     generated_videos: Path
     project_dir: Path
+    config_path: Path | None = None
     ffmpeg_path: str | None = None
     ollama_base_url: str = "http://localhost:11434"
     asset_manifest: Path | None = None
@@ -25,7 +26,11 @@ class WorkspaceConfig:
     @classmethod
     def load(cls, config_path: str | Path | None = None) -> WorkspaceConfig:
         path = Path(
-            config_path or os.environ.get("SALMA_WORKSPACE_ENV", "workspace_env.json")
+            config_path
+            or os.environ.get(
+                "SALMA_WORKSPACE_ENV",
+                str(Path(__file__).resolve().parents[3] / "Clean_Core" / "workspace_env.json"),
+            )
         ).expanduser()
         data: dict[str, Any] = {}
         if path.is_file():
@@ -36,15 +41,27 @@ class WorkspaceConfig:
             if not isinstance(loaded, dict):
                 raise ValueError("workspace_env.json must contain a JSON object.")
             data = loaded
+        configured_root = data.get("workspace_root")
+        if os.name != "nt" and isinstance(configured_root, str) and len(configured_root) > 1 and configured_root[1] == ":":
+            configured_root = None
         root = Path(
             os.environ.get("SALMA_WORKSPACE_ROOT")
-            or data.get("workspace_root")
+            or configured_root
             or workspace_root()
         ).expanduser()
+        configured_outputs = (
+            data.get("generated_video_dir") or data.get("outputs_dir")
+        )
+        if (
+            os.name != "nt"
+            and isinstance(configured_outputs, str)
+            and len(configured_outputs) > 1
+            and configured_outputs[1] == ":"
+        ):
+            configured_outputs = None
         outputs = Path(
             os.environ.get("SALMA_GENERATED_VIDEO_DIR")
-            or data.get("generated_video_dir")
-            or data.get("outputs_dir")
+            or configured_outputs
             or root / "outputs" / "generated_videos"
         ).expanduser()
         projects = Path(
@@ -57,6 +74,7 @@ class WorkspaceConfig:
             root=root,
             generated_videos=outputs,
             project_dir=projects,
+            config_path=path.resolve(),
             ffmpeg_path=data.get("ffmpeg_path") or os.environ.get("SALMA_FFMPEG_PATH"),
             ollama_base_url=(
                 os.environ.get("SALMA_OLLAMA_URL")
