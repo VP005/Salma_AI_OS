@@ -524,4 +524,23 @@ class SalmaPortals2027(tk.Tk):
             subprocess.Popen(["cmd", "/c", "start", "", str(fp)], cwd=str(ROOT))
 
 if __name__ == "__main__":
+    try:
+        mount_anime_studio_button(SalmaPortals2027())
+    except Exception:
+        pass
     SalmaPortals2027().mainloop()
+
+def mount_anime_studio_button(parent):
+    import tkinter as tk
+    btn = tk.Button(
+        parent,
+        text="⚔ ANIME FIGHT STUDIO (15-30s)",
+        bg="#2563eb",
+        fg="#ffffff",
+        font=("Segoe UI", 10, "bold"),
+        relief="flat",
+        pady=6,
+        command=lambda: _open_anime_fight_studio(parent.winfo_toplevel()),
+    )
+    btn.pack(fill="x", padx=12, pady=(6, 6))
+    return btn
