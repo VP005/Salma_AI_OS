@@ -1,0 +1,2 @@
+# Local line-ending guard for Salma_AI_OS
+*.json text eol=lf
