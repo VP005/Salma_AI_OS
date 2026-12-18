@@ -144,9 +144,61 @@
           "dedup_hash": "b8778e34246c6e1b",
           "manual_qa_required": true,
           "registered_at_utc": "2026-12-18T02:23:37.908972+00:00"
+        },
+        {
+          "file": "game_project_workspace/assets/kling_clips/salma_test_5s.mp4",
+          "size_bytes": 1642352,
+          "duration_seconds": 5,
+          "prompt": "Original neon rain test pattern shot, local Salma QA clip",
+          "request_hash": "1c2b3e0f57d5598c",
+          "dedup_hash": "7dce0bfd20470254",
+          "manual_qa_required": true,
+          "registered_at_utc": "2026-12-18T02:30:05.223756+00:00"
         }
       ]
     }
   },
-  "updated_at": "2026-12-18T02:08:17.991786+00:00"
+  "updated_at": "2026-12-18T02:08:17.991786+00:00",
+  "skills_catalog": {
+    "file": "game_project_workspace/skills_105.json",
+    "total_skills": 105,
+    "categories": {
+      "power": 35,
+      "speed": 35,
+      "skill": 35
+    }
+  },
+  "external_publish_policy": "manual_confirmation_required",
+  "bio_skills_catalog": {
+    "file": "game_project_workspace/bio_skills_1050.json",
+    "total_skills": 1050,
+    "organisms_count": 15,
+    "by_pillar": {
+      "thinking": 270,
+      "organization": 270,
+      "ordering": 255,
+      "problem_solving": 255
+    },
+    "advisor_mode_only": true
+  },
+  "procedural_skills_engine": {
+    "file": "game_project_workspace/procedural_skills_engine.py",
+    "sha256": "05a57233e1e97c93c1ee61d8489f4c7bb05b73d926d702dd2d96fcd1f6c8fe3e",
+    "size_bytes": 3101,
+    "addressable_space": 10000000000000000,
+    "has_query_fn": true,
+    "domains_count": 8,
+    "advisor_mode_only": true,
+    "optional_reference": true
+  },
+  "unified_skills_registry": {
+    "file": "game_project_workspace/unified_skills_registry.json",
+    "sha256": "69b98adcf2476c17e13caeee258bee2fd22a73431e741ba5077c989dfe59bb7c",
+    "advisor_mode_only": true
+  },
+  "skills_hub": {
+    "file": "game_project_workspace/skills_hub.py",
+    "sha256": "e929656df97758d351be091c0e78267b5d6384d4447f52fe23cd572ad0c6ca10",
+    "advisor_mode_only": true
+  }
 }
