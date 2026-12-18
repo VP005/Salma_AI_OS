@@ -1,0 +1,14 @@
+{
+  "python_exe": "python",
+  "workspace_root": "E:/Salma_Workspace",
+  "outputs_dir": "E:/Salma_Workspace/outputs/generated_videos",
+  "generated_video_dir": "E:/Salma_Workspace/outputs/generated_videos",
+  "project_dir": "E:/Salma_Workspace/projects",
+  "ollama_base_url": "http://localhost:11434",
+  "ollama_model": "llama3",
+  "comfyui_base_url": "http://127.0.0.1:8188",
+  "ffmpeg_path": "",
+  "free_space_guard_bytes": 1000000000,
+  "default_render_mode": "offline_ken_burns",
+  "supported_fps": [24, 30, 60]
+}
