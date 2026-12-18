@@ -411,7 +411,7 @@ class SalmaPortals2027(tk.Tk):
 
     def _open_markets_sim(self):
         import tkinter as tk
-        from tkinter import messagebox
+        from tkinter import filedialog, messagebox
         try:
             from salma_markets_2027 import run_backtest
         except Exception as exc:
@@ -433,6 +433,7 @@ class SalmaPortals2027(tk.Tk):
         form.pack(fill="x", padx=12, pady=6)
 
         sym_var = tk.StringVar(value="EURUSD")
+        csv_var = tk.StringVar(value="")
         cap_var = tk.StringVar(value="10000")
         fast_var = tk.StringVar(value="5")
         slow_var = tk.StringVar(value="15")
@@ -452,11 +453,18 @@ class SalmaPortals2027(tk.Tk):
             except ValueError:
                 messagebox.showwarning("إدخال", "تحقق من أرقام رأس المال والمتوسطات.")
                 return
-            rep = run_backtest(sym_var.get().strip() or "EURUSD", cap, fast, slow)
+            csv_path = csv_var.get().strip() or None
+            rep = run_backtest(sym_var.get().strip() or "EURUSD", cap, fast, slow, csv_path=csv_path)
             out.delete("1.0", "end")
             import json
             out.insert("end", json.dumps(rep, ensure_ascii=False, indent=2))
 
+        def pick_csv():
+            fp = filedialog.askopenfilename(title="اختر ملف CSV للأسعار", filetypes=[("CSV files", "*.csv"), ("All files", "*.*")])
+            if fp:
+                csv_var.set(fp)
+                run_sim()
+        tk.Button(form, text="Browse CSV", bg="#1e293b", fg="#e2e8f0", relief="flat", command=pick_csv).pack(side="left", padx=(4, 0))
         tk.Button(
             win, text="▶ RUN PAPER BACKTEST", bg="#16a34a", fg="#ffffff",
             font=("Segoe UI", 10, "bold"), relief="flat", pady=7, command=run_sim
