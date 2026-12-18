@@ -211,9 +211,37 @@ class StudioApplication:
         profile = str(data.get("profile", self.project.export.get("render_profile", "draft")))
         return self.render_engine.validate_project(self.project, profile)
 
+    def render_modes_status(self) -> dict[str, Any]:
+        from core.render_modes import RENDER_MODES, validate_render_guards
+
+        profiles = {}
+        for name in RENDER_MODES:
+            profiles[name] = validate_render_guards(
+                name,
+                self.kernel.workspace.root,
+            )
+        return {
+            "provider_states": ["REAL", "LOCAL_OLLAMA", "FFMPEG", "MOCK", "OFFLINE"],
+            "modes": profiles,
+        }
+
     def enqueue_render(self, data: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             profile = str(data.get("profile", "draft"))
+            if profile in {"cinema_4k", "master_8k"}:
+                from core.render_modes import validate_render_guards
+
+                guard = validate_render_guards(
+                    profile,
+                    self.kernel.workspace.root,
+                    vram_gb_override=(
+                        float(data["vram_gb"])
+                        if data.get("vram_gb") is not None
+                        else None
+                    ),
+                )
+                if not guard["valid"]:
+                    raise ValueError("; ".join(guard["errors"]))
             project_snapshot = self.project.to_dict()
             scene_id = data.get("scene_id")
             if scene_id:
@@ -245,7 +273,17 @@ class StudioApplication:
             validation = self.render_engine.validate_project(render_project, profile)
             if not validation["valid"]:
                 raise ValueError("; ".join(validation["errors"]))
-            resolution, fps = {"draft": (1080, 24), "final": (2160, 24)}[profile]
+            resolution, fps = {
+                "draft": (1080, 24),
+                "final": (2160, 24),
+                "draft_720p": (720, 24),
+                "cinema_1080p": (1080, 24),
+                "cinema_4k": (2160, 24),
+                "master_8k": (4320, 24),
+                "ai_provider": (1080, 24),
+                "hybrid_fallback": (1080, 24),
+                "offline_ken_burns": (1080, 24),
+            }[profile]
             scene_suffix = (
                 "-" + "".join(char if char.isalnum() or char in "-_" else "_" for char in str(scene_id))
                 if scene_id
@@ -1175,6 +1213,9 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 return
             if path == "/api/providers/status":
                 self._json(HTTPStatus.OK, app.providers_status())
+                return
+            if path == "/api/render-modes":
+                self._json(HTTPStatus.OK, app.render_modes_status())
                 return
             if path == "/api/devtools/status":
                 self._json(HTTPStatus.OK, capability_report())
