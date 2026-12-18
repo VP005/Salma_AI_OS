@@ -1,0 +1,243 @@
+{
+  "playbook_sync": {
+    "title": "مزامنة خطة النشر والوصف الفرنسي",
+    "kind": "local_data",
+    "enabled": true
+  },
+  "media_hooks": {
+    "title": "تشغيل خطافات تجهيز واستيراد المقاطع",
+    "kind": "python_modules",
+    "modules": [
+      "auto_import_clips",
+      "highlight_pipeline",
+      "studio_engine"
+    ],
+    "enabled": true
+  },
+  "security_path_guard": {
+    "title": "فحص سلامة المسارات والملفات المحلية",
+    "kind": "security_check",
+    "enabled": true
+  },
+  "llm_bridge": {
+    "title": "جسر النماذج (Ollama / Gemini API)",
+    "kind": "model_router",
+    "enabled": true
+  },
+  "game_builder_stars": {
+    "title": "صناعة وتطوير: لعبة صيد النجوم وتفادي الخطر",
+    "kind": "game_template",
+    "meta": {
+      "cmd": "???? ??? ?????? ?????? ?????"
+    },
+    "enabled": true,
+    "added_at": 1795068946
+  },
+  "game_builder_race": {
+    "title": "صناعة وتطوير: لعبة سباق وتفادي العوائق",
+    "kind": "game_template",
+    "meta": {
+      "cmd": "???? ???? ?????? ???????"
+    },
+    "enabled": true,
+    "added_at": 1795068946
+  },
+  "game_builder_orbs": {
+    "title": "صناعة وتطوير: لعبة جمع الكرات الذهبية",
+    "kind": "game_template",
+    "meta": {
+      "cmd": "???? ??? ?????? ???????"
+    },
+    "enabled": true,
+    "added_at": 1795068946
+  },
+  "collective_sync": {
+    "title": "تعاون المهارات وتحديث الذاكرة المشتركة",
+    "kind": "workflow",
+    "meta": {
+      "cmd": "????? ???? ??????? ?????????"
+    },
+    "enabled": true,
+    "added_at": 1795068947
+  },
+  "video_shorts_check": {
+    "title": "فحص مقاطع الفيديو الجاهزة وخطط النشر",
+    "kind": "workflow",
+    "meta": {
+      "cmd": "?????? ??? ????? ????????"
+    },
+    "enabled": true,
+    "added_at": 1795068947
+  },
+  "path_safety_guard": {
+    "title": "فحص سلامة المسارات والملفات المعزولة",
+    "kind": "security",
+    "meta": {
+      "cmd": "??? ????? ????????"
+    },
+    "enabled": true,
+    "added_at": 1795068947
+  },
+  "ai_capabilities_and_lessons": [
+    {
+      "kind": "external_ai_lesson",
+      "source_ai": "Claude",
+      "topic": "Local AST Validation",
+      "takeaway": "Always parse with ast.parse and compile with py_compile before committing.",
+      "local_verification_required": true,
+      "recorded_at": "2026-12-17T08:19:32.285074+00:00",
+      "dedup_hash": "a4c60a41c51fa648",
+      "merged_at": "2026-12-17T08:27:18.705003+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "capability_entry",
+      "key": "invariants",
+      "value": {
+        "agents_count": 19,
+        "agents_locked": true,
+        "external_publish_requires_explicit_manual_confirmation": true
+      },
+      "dedup_hash": "05b4344ac852ee81",
+      "merged_at": "2026-12-17T08:27:18.705034+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "capability_entry",
+      "key": "external_ai_tools",
+      "value": {
+        "claude": {
+          "strengths": [
+            "deep code review and architecture reasoning",
+            "complex debugging and refactoring plans",
+            "clear technical documentation and workflows"
+          ],
+          "usage_rule": "Treat suggestions as drafts; verify locally with AST and syntax checks before committing."
+        },
+        "chatgpt": {
+          "strengths": [
+            "rapid brainstorming, structuring, and alternative approaches",
+            "explaining concepts, comparisons, and step-by-step templates",
+            "drafting helper utilities and test scenarios"
+          ],
+          "usage_rule": "Keep secrets out of prompts; validate outputs locally before integration."
+        },
+        "additional_tools": {
+          "local_ollama_and_ast": "Primary local drafting and mandatory syntax verification (py_compile / ast.parse).",
+          "git_and_github_actions": "Version tracking on main and automated syntax checks on push."
+        }
+      },
+      "dedup_hash": "bda4f569daa3aad2",
+      "merged_at": "2026-12-17T08:27:18.705057+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "capability_entry",
+      "key": "skill_application_policy",
+      "value": [
+        "Never add, remove, or modify the 19 agents.",
+        "Never perform external publishing without explicit manual confirmation.",
+        "Prefer local execution and offline/local verification first."
+      ],
+      "dedup_hash": "6e4a133a19fb32b3",
+      "merged_at": "2026-12-17T08:27:18.705070+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "game_dev_skill",
+      "domain": "game_development",
+      "skill_id": "sketchfab_3d_assets",
+      "title": "Sketchfab 3D Asset Sourcing",
+      "category": "3d_modeling",
+      "tool": "Sketchfab",
+      "summary": "Preview and download available ready-made 3D models to save development time and cost.",
+      "source": "game_dev_5_websites_transcript",
+      "dedup_hash": "205aa37a20a45b59",
+      "merged_at": "2026-12-18T02:01:56.421975+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "game_dev_skill",
+      "domain": "game_development",
+      "skill_id": "mixamo_rigging_animation",
+      "title": "Mixamo Auto-Rigging & Animations",
+      "category": "character_animation",
+      "tool": "Mixamo",
+      "summary": "Upload 3D characters for auto-rigging and apply ready-made animation libraries.",
+      "source": "game_dev_5_websites_transcript",
+      "dedup_hash": "f7b5caf2a3385807",
+      "merged_at": "2026-12-18T02:01:56.428090+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "game_dev_skill",
+      "domain": "game_development",
+      "skill_id": "pixabay_game_audio",
+      "title": "Pixabay Free SFX & Music Sourcing",
+      "category": "audio_design",
+      "tool": "Pixabay",
+      "summary": "Source free sound effects, audio cues, and background music for games.",
+      "source": "game_dev_5_websites_transcript",
+      "dedup_hash": "2f8513fd64501e8b",
+      "merged_at": "2026-12-18T02:01:56.434585+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "game_dev_skill",
+      "domain": "game_development",
+      "skill_id": "pixlr_ui_texturing",
+      "title": "Pixlr Browser Image Editing, Texturing & UI",
+      "category": "2d_art_and_ui",
+      "tool": "Pixlr",
+      "summary": "Edit images, prepare textures, and design game UI directly in the browser without installing heavy desktop editors.",
+      "source": "game_dev_5_websites_transcript",
+      "dedup_hash": "bd3e4bdc6aad60c2",
+      "merged_at": "2026-12-18T02:01:56.440178+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "game_dev_skill",
+      "domain": "game_development",
+      "skill_id": "github_version_control",
+      "title": "GitHub Source Control & Rollback",
+      "category": "version_control",
+      "tool": "GitHub",
+      "summary": "Store project code backups, track diffs across large codebases, and roll back to earlier commits when needed.",
+      "source": "game_dev_5_websites_transcript",
+      "dedup_hash": "339db5f938889d6f",
+      "merged_at": "2026-12-18T02:01:56.446939+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "external_ai_video_skill",
+      "domain": "ai_animation_and_compliance",
+      "skill_id": "kling_4_5_single_shot_anime",
+      "title": "Kling 4.5 Single-Image Anime Generation",
+      "ai_tool": "Kling 4.5",
+      "category": "ai_video_generation",
+      "summary": "Generate anime shots or segments up to ~45 seconds from a single reference image, requiring local QA for visual artifacts.",
+      "source": "kling_4_5_anime_copyright_transcript",
+      "dedup_hash": "254541a2e0de7e19",
+      "merged_at": "2026-12-18T02:07:31.672588+00:00",
+      "external_publish_requires_manual_confirmation": true
+    },
+    {
+      "kind": "external_ai_video_skill",
+      "domain": "ai_animation_and_compliance",
+      "skill_id": "original_ip_copyright_guard",
+      "title": "Original IP & Copyright Ban Prevention",
+      "ai_tool": "Kling 4.5",
+      "category": "compliance_and_risk",
+      "summary": "Avoid publishing well-known copyrighted anime characters (e.g., One Piece) to reduce account ban risk and protect monetization eligibility.",
+      "source": "kling_4_5_anime_copyright_transcript",
+      "dedup_hash": "3b85ac17680d6105",
+      "merged_at": "2026-12-18T02:07:31.681364+00:00",
+      "external_publish_requires_manual_confirmation": true
+    }
+  ],
+  "last_merged_from": "learned_ai_capabilities.json",
+  "last_merged_at": "2026-12-17T08:27:18.705075+00:00",
+  "agents_19_untouched": true,
+  "external_publish_policy": "manual_confirmation_required",
+  "updated_at": "2026-12-18T02:07:40.282523+00:00"
+}

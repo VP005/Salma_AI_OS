@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-17T08:15:01.671613+00:00",
+  "updated_at": "2026-12-18T02:07:40.281729+00:00",
   "invariants": {
     "agents_count": 19,
     "agents_locked": true,
@@ -31,5 +31,87 @@
     "Never add, remove, or modify the 19 agents.",
     "Never perform external publishing without explicit manual confirmation.",
     "Prefer local execution and offline/local verification first."
+  ],
+  "ingested_lessons_from_other_ais": [
+    {
+      "recorded_at": "2026-12-17T08:19:32.285074+00:00",
+      "source_ai": "Claude",
+      "topic": "Local AST Validation",
+      "takeaway": "Always parse with ast.parse and compile with py_compile before committing.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    },
+    {
+      "recorded_at": "2026-12-18T02:01:56.408206+00:00",
+      "source_ai": "video_transcript",
+      "topic": "Sketchfab 3D Asset Sourcing",
+      "takeaway": "Preview and download available ready-made 3D models to save development time and cost.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    },
+    {
+      "recorded_at": "2026-12-18T02:01:56.427530+00:00",
+      "source_ai": "video_transcript",
+      "topic": "Mixamo Auto-Rigging & Animations",
+      "takeaway": "Upload 3D characters for auto-rigging and apply ready-made animation libraries.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    },
+    {
+      "recorded_at": "2026-12-18T02:01:56.434074+00:00",
+      "source_ai": "video_transcript",
+      "topic": "Pixabay Free SFX & Music Sourcing",
+      "takeaway": "Source free sound effects, audio cues, and background music for games.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    },
+    {
+      "recorded_at": "2026-12-18T02:01:56.439679+00:00",
+      "source_ai": "video_transcript",
+      "topic": "Pixlr Browser Image Editing, Texturing & UI",
+      "takeaway": "Edit images, prepare textures, and design game UI directly in the browser without installing heavy desktop editors.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    },
+    {
+      "recorded_at": "2026-12-18T02:01:56.446428+00:00",
+      "source_ai": "video_transcript",
+      "topic": "GitHub Source Control & Rollback",
+      "takeaway": "Store project code backups, track diffs across large codebases, and roll back to earlier commits when needed.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    },
+    {
+      "recorded_at": "2026-12-18T02:07:31.671936+00:00",
+      "source_ai": "Kling 4.5",
+      "topic": "Kling 4.5 Single-Image Anime Generation",
+      "takeaway": "Generate anime shots or segments up to ~45 seconds from a single reference image, requiring local QA for visual artifacts.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    },
+    {
+      "recorded_at": "2026-12-18T02:07:31.680779+00:00",
+      "source_ai": "Kling 4.5",
+      "topic": "Original IP & Copyright Ban Prevention",
+      "takeaway": "Avoid publishing well-known copyrighted anime characters (e.g., One Piece) to reduce account ban risk and protect monetization eligibility.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    },
+    {
+      "recorded_at": "2026-12-18T02:07:40.273450+00:00",
+      "source_ai": "Kling 4.5",
+      "topic": "Kling 4.5 Single-Image Anime Generation",
+      "takeaway": "Generate anime shots or segments up to ~45 seconds from a single reference image, requiring local QA for visual artifacts.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    },
+    {
+      "recorded_at": "2026-12-18T02:07:40.281705+00:00",
+      "source_ai": "Kling 4.5",
+      "topic": "Original IP & Copyright Ban Prevention",
+      "takeaway": "Avoid publishing well-known copyrighted anime characters (e.g., One Piece) to reduce account ban risk and protect monetization eligibility.",
+      "local_verification_required": true,
+      "mode": "local_structured_ingestion"
+    }
   ]
 }

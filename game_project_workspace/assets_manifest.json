@@ -1,0 +1,139 @@
+{
+  "schema_version": "1.0",
+  "project_name": "Salma_Game_Project",
+  "local_project_root": "E:\\Salma_AI_OS\\game_project_workspace",
+  "generated_at": "2026-12-18T02:04:07.690904+00:00",
+  "guards": {
+    "agents_19_untouched": true,
+    "external_publish_requires_manual_confirmation": true,
+    "execution_mode": "local_only"
+  },
+  "sources": {
+    "sketchfab": {
+      "role": "3d_modeling",
+      "local_dir": "E:\\Salma_AI_OS\\game_project_workspace\\assets\\models_3d",
+      "supported_formats": [
+        ".glb",
+        ".gltf",
+        ".fbx",
+        ".obj"
+      ],
+      "license_checked": false,
+      "items": [
+        {
+          "id": "sample_sketchfab_crate",
+          "name": "LowPoly Crate Sample",
+          "file": "assets/models_3d/sample_crate.glb",
+          "license": "CC-BY-4.0 (verify before release)",
+          "is_sample": true,
+          "dedup_hash": "cd93ce90a5eceaae",
+          "added_at": "2026-12-18T02:04:44.018803+00:00"
+        }
+      ]
+    },
+    "mixamo": {
+      "role": "character_animation",
+      "local_dir": "E:\\Salma_AI_OS\\game_project_workspace\\assets\\animations",
+      "supported_formats": [
+        ".fbx"
+      ],
+      "requires_rig_verification": true,
+      "items": [
+        {
+          "id": "sample_mixamo_idle",
+          "name": "Character Idle Sample",
+          "file": "assets/animations/sample_idle.fbx",
+          "rig_verified": false,
+          "is_sample": true,
+          "dedup_hash": "e76aafa4d0004516",
+          "added_at": "2026-12-18T02:04:44.018844+00:00"
+        }
+      ]
+    },
+    "pixabay": {
+      "role": "audio_design",
+      "local_dir": "E:\\Salma_AI_OS\\game_project_workspace\\assets\\audio",
+      "supported_formats": [
+        ".wav",
+        ".ogg",
+        ".mp3"
+      ],
+      "license_checked": false,
+      "items": [
+        {
+          "id": "sample_pixabay_footstep",
+          "name": "Footstep SFX Sample",
+          "file": "assets/audio/sample_footstep.wav",
+          "license": "Pixabay Content License (verify before release)",
+          "is_sample": true,
+          "dedup_hash": "f8a1c92ae948fb0b",
+          "added_at": "2026-12-18T02:04:44.018860+00:00"
+        }
+      ]
+    },
+    "pixlr": {
+      "role": "2d_art_and_ui",
+      "local_dir": "E:\\Salma_AI_OS\\game_project_workspace\\assets\\ui_textures",
+      "supported_formats": [
+        ".png",
+        ".psd",
+        ".webp"
+      ],
+      "license_checked": false,
+      "items": [
+        {
+          "id": "sample_pixlr_hud",
+          "name": "HUD Frame Sample",
+          "file": "assets/ui_textures/sample_hud_frame.png",
+          "license": "Local draft",
+          "is_sample": true,
+          "dedup_hash": "bf276a761bb0117d",
+          "added_at": "2026-12-18T02:04:44.018872+00:00"
+        }
+      ]
+    },
+    "github": {
+      "role": "version_control",
+      "local_dir": "E:\\Salma_AI_OS\\game_project_workspace\\src",
+      "auto_push_enabled": false,
+      "requires_manual_confirmation": true,
+      "items": [
+        {
+          "id": "sample_github_baseline",
+          "name": "Local Baseline Snapshot",
+          "file": "src/main_placeholder.py",
+          "remote_push_requested": false,
+          "is_sample": true,
+          "dedup_hash": "cd3c96a62201ca02",
+          "added_at": "2026-12-18T02:04:44.018883+00:00"
+        }
+      ]
+    },
+    "kling_4_5": {
+      "role": "ai_video_generation",
+      "local_dir": "E:\\Salma_AI_OS\\game_project_workspace\\assets\\kling_clips",
+      "supported_formats": [
+        ".mp4",
+        ".mov",
+        ".webm"
+      ],
+      "max_single_shot_seconds": 45,
+      "copyright_ip_checked": false,
+      "manual_qa_required": true,
+      "items": [
+        {
+          "id": "sample_kling_4_5_orig_shot",
+          "name": "Original Anime Single-Shot Draft",
+          "file": "assets/kling_clips/sample_orig_shot.mp4",
+          "duration_seconds_target": 15,
+          "uses_known_copyrighted_ip": false,
+          "license": "Original IP draft (verify before release)",
+          "is_sample": true,
+          "dedup_hash": "1f6704705829a4d7",
+          "added_at": "2026-12-18T02:08:17.991768+00:00"
+        }
+      ]
+    }
+  },
+  "updated_at": "2026-12-18T02:08:17.991786+00:00"
+}
