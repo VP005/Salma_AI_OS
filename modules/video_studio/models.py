@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from math import isfinite
 from typing import Any
 from uuid import uuid4
 
@@ -51,9 +52,15 @@ class AudioCue:
     def __post_init__(self) -> None:
         if self.kind not in AUDIO_KINDS:
             raise ValueError(f"Unsupported audio kind: {self.kind}")
+        if not isfinite(self.start_sec) or not isfinite(self.offset_sec):
+            raise ValueError("Audio timing values must be finite.")
+        if not isfinite(self.gain_db):
+            raise ValueError("Audio gain must be finite.")
         if self.start_sec < 0 or self.offset_sec < 0:
             raise ValueError("Audio start and offset must be non-negative.")
-        if self.duration_sec is not None and self.duration_sec <= 0:
+        if self.duration_sec is not None and (
+            not isfinite(self.duration_sec) or self.duration_sec <= 0
+        ):
             raise ValueError("Audio duration must be positive.")
 
 
@@ -66,7 +73,10 @@ class Shot:
     mode: str = "text_to_video"
     asset_refs: list[str] = field(default_factory=list)
     input_frames: list[str] = field(default_factory=list)
+    start_frame: str | None = None
+    end_frame: str | None = None
     source_video: str | None = None
+    generation_params: dict[str, Any] = field(default_factory=dict)
     output_uri: str | None = None
     errors: list[dict[str, str]] = field(default_factory=list)
     variants: list[dict[str, Any]] = field(default_factory=list)
@@ -76,7 +86,7 @@ class Shot:
             raise ValueError("Shot requires a non-empty shot_id.")
         if not self.prompt.strip():
             raise ValueError("Shot prompt must not be empty.")
-        if self.duration_sec <= 0:
+        if not isfinite(self.duration_sec) or self.duration_sec <= 0:
             raise ValueError("Shot duration must be positive.")
         if self.status not in SHOT_STATUSES:
             raise ValueError(f"Unsupported shot status: {self.status}")
@@ -94,11 +104,49 @@ class Scene:
 
 @dataclass
 class StyleSpec:
-    name: str = "Cinematic"
+    name: str = "Realistic Cinema"
     description: str = ""
     palette: list[str] = field(default_factory=list)
     camera_language: list[str] = field(default_factory=list)
     asset_refs: list[str] = field(default_factory=list)
+    color_grading: str = "cinematic"
+    lighting: str = "soft"
+    contrast: float = 1.0
+    texture: str = "clean"
+    motion_speed: float = 1.0
+    camera_motion: str = "dolly"
+    transition: str = "cut"
+    visual_intensity: float = 0.5
+    brush_strength: float = 0.0
+    grain: float = 0.0
+    playback_speed: float = 1.0
+    camera_shake: float = 0.0
+    depth_of_field: float = 0.5
+
+    def __post_init__(self) -> None:
+        numeric_values = (
+            self.contrast,
+            self.motion_speed,
+            self.playback_speed,
+            self.visual_intensity,
+            self.brush_strength,
+            self.grain,
+            self.camera_shake,
+            self.depth_of_field,
+        )
+        if not all(isfinite(value) for value in numeric_values):
+            raise ValueError("Style parameters must be finite numbers.")
+        if self.contrast <= 0 or self.motion_speed <= 0 or self.playback_speed <= 0:
+            raise ValueError("Contrast and motion/playback speeds must be positive.")
+        for field_name in ("visual_intensity", "brush_strength", "grain", "camera_shake", "depth_of_field"):
+            value = getattr(self, field_name)
+            if not 0 <= value <= 1:
+                raise ValueError(f"{field_name} must be between 0 and 1.")
+        if not all(
+            isinstance(color, str) and color.startswith("#") and len(color) in {4, 7}
+            for color in self.palette
+        ):
+            raise ValueError("Palette colors must be #RGB or #RRGGBB hex values.")
 
 
 @dataclass
@@ -112,8 +160,10 @@ class Timeline:
     def __post_init__(self) -> None:
         if self.aspect_ratio not in ASPECT_RATIOS:
             raise ValueError(f"Unsupported aspect ratio: {self.aspect_ratio}")
-        if self.fps <= 0:
-            raise ValueError("Timeline FPS must be positive.")
+        if self.fps not in {24, 25, 30, 60}:
+            raise ValueError("Timeline FPS must be 24, 25, 30, or 60.")
+        if self.upscale not in {None, "2x", "4x"}:
+            raise ValueError("Upscale must be 2x, 4x, or disabled.")
 
 
 @dataclass
@@ -126,11 +176,14 @@ class ProjectSpec:
     style: StyleSpec = field(default_factory=StyleSpec)
     timeline: Timeline = field(default_factory=Timeline)
     export: dict[str, Any] = field(default_factory=dict)
+    provider_settings: dict[str, Any] = field(default_factory=dict)
     schema_version: int = 1
 
     def __post_init__(self) -> None:
         if not self.project_id.strip() or not self.title.strip():
             raise ValueError("ProjectSpec requires a project_id and title.")
+        for kind in ("video", "image", "audio"):
+            self.provider_settings.setdefault(kind, "mock")
         self.rebuild_timeline_order()
 
     def all_shots(self) -> list[Shot]:
@@ -175,6 +228,13 @@ class ProjectSpec:
                     f"Audio cue {cue.cue_id} references missing asset "
                     f"{cue.asset_id}."
                 )
+        missing_style_assets = set(self.style.asset_refs) - asset_ids
+        if missing_style_assets:
+            errors.append(
+                "Style references missing assets: "
+                + ", ".join(sorted(missing_style_assets))
+                + "."
+            )
         if (
             len(self.timeline.shot_order) != len(set(self.timeline.shot_order))
             or set(self.timeline.shot_order) != set(shot_ids)
@@ -225,5 +285,6 @@ class ProjectSpec:
             style=StyleSpec(**data.get("style", {})),
             timeline=timeline,
             export=data.get("export", {}),
+            provider_settings=data.get("provider_settings", {}),
             schema_version=data.get("schema_version", 1),
         )

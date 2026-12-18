@@ -38,6 +38,17 @@ def _parser() -> argparse.ArgumentParser:
     extend.add_argument("shot_id")
     extend.add_argument("--seconds", type=float, required=True)
 
+    ui = commands.add_parser("ui", help="Run the local Video Studio web application.")
+    ui.add_argument("--project", default="salma_video_project.json")
+    ui.add_argument("--host", default="127.0.0.1")
+    ui.add_argument("--port", type=int, default=8765)
+    ui.add_argument("--no-browser", action="store_true")
+
+    render = commands.add_parser("render", help="Render with ffmpeg or print a dry-run plan.")
+    render.add_argument("project")
+    render.add_argument("--output", default="salma_video_output.mp4")
+    render.add_argument("--dry-run", action="store_true")
+
     for name in ("status", "validate"):
         sub = commands.add_parser(name)
         sub.add_argument("project")
@@ -56,6 +67,27 @@ def main(argv: list[str] | None = None) -> int:
         save_project(project, args.project)
         print(json.dumps({"project": args.project, **result}, ensure_ascii=False))
         return 0 if not result["failed"] else 1
+
+    if args.command == "ui":
+        from .web_server import serve
+
+        serve(
+            project_path=args.project,
+            host=args.host,
+            port=args.port,
+            open_browser=not args.no_browser,
+        )
+        return 0
+
+    if args.command == "render":
+        project = load_project(args.project)
+        result = assembler.render(
+            project,
+            output_path=args.output,
+            dry_run=args.dry_run,
+        )
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result["ok"] else 1
 
     project: ProjectSpec = load_project(args.project)
     if args.command == "patch-shot":

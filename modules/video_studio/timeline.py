@@ -1,24 +1,41 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import base64
+from pathlib import Path
+import shutil
+from shlex import join as shell_join
+import subprocess
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 from .models import GENERATION_MODES, ProjectSpec, Shot
 from .providers import GenerationRequest, GenerationRouter
+from .style_engine import style_parameters
 
 
 class TimelineAssembler:
     def __init__(self, router: GenerationRouter) -> None:
         self.router = router
 
-    def build(self, project: ProjectSpec) -> dict[str, Any]:
+    def build(
+        self, project: ProjectSpec, scene_id: str | None = None
+    ) -> dict[str, Any]:
         project.rebuild_timeline_order()
         errors = project.validate()
         if errors:
             raise ValueError("; ".join(errors))
+        scenes = project.scenes
+        if scene_id is not None:
+            scenes = [scene for scene in scenes if scene.scene_id == scene_id]
+            if not scenes:
+                raise KeyError(f"Scene not found: {scene_id}")
+        selected_ids = {shot.shot_id for scene in scenes for shot in scene.shots}
         generated: list[str] = []
         skipped: list[str] = []
         for shot_id in project.timeline.shot_order:
+            if shot_id not in selected_ids:
+                continue
             shot = project.find_shot(shot_id)
             if shot.status == "locked":
                 skipped.append(shot_id)
@@ -40,13 +57,23 @@ class TimelineAssembler:
         changes: dict[str, Any],
     ) -> Shot:
         shot = project.find_shot(shot_id)
-        allowed = {"prompt", "duration_sec", "status", "mode", "asset_refs",
-                   "input_frames", "source_video"}
+        allowed = {
+            "prompt",
+            "duration_sec",
+            "status",
+            "mode",
+            "asset_refs",
+            "input_frames",
+            "start_frame",
+            "end_frame",
+            "source_video",
+            "generation_params",
+        }
         unknown = set(changes) - allowed
         if unknown:
             raise ValueError(f"Unsupported shot fields: {', '.join(sorted(unknown))}")
         candidate = Shot(**{**asdict(shot), **changes})
-        candidate.variants.append(asdict(shot))
+        candidate.variants.append(_shot_snapshot(shot))
         candidate.status = "needs_regen"
         candidate.errors.clear()
         for key, value in changes.items():
@@ -82,25 +109,218 @@ class TimelineAssembler:
             "1:1": (1080, 1080),
         }
         width, height = dimensions[project.timeline.aspect_ratio]
-        inputs = [
-            project.find_shot(shot_id).output_uri
-            for shot_id in project.timeline.shot_order
-            if project.find_shot(shot_id).output_uri
+        resolution = int(project.export.get("resolution", 1080))
+        if resolution not in {720, 1080, 2160}:
+            raise ValueError("Resolution must be 720, 1080, or 2160.")
+        resolution_factor = resolution / 1080
+        width, height = int(width * resolution_factor), int(height * resolution_factor)
+        inputs: list[dict[str, Any]] = []
+        unresolved_inputs: list[str] = []
+        for shot_id in project.timeline.shot_order:
+            shot = project.find_shot(shot_id)
+            source_uri = shot.output_uri
+            input_path = _local_input_path(source_uri, f"./media/{shot_id}.mp4")
+            inputs.append(
+                {
+                    "shot_id": shot_id,
+                    "source_uri": source_uri,
+                    "input_path": input_path,
+                    "duration_sec": shot.duration_sec,
+                    "placeholder": not source_uri or source_uri.startswith("mock://"),
+                }
+            )
+            if not source_uri or source_uri.startswith("mock://"):
+                unresolved_inputs.append(input_path)
+
+        audio_inputs: list[dict[str, Any]] = []
+        latest_assets = {
+            asset.asset_id: asset
+            for asset in sorted(project.assets, key=lambda item: item.version)
+        }
+        for cue in project.timeline.audio_cues:
+            uri = (
+                latest_assets[cue.asset_id].uri
+                if cue.asset_id in latest_assets
+                else None
+            )
+            fallback = f"./audio/{cue.cue_id}.wav"
+            input_path = _local_input_path(uri, fallback) if uri else fallback
+            placeholder = not uri or input_path == fallback
+            audio_inputs.append(
+                {
+                    **asdict(cue),
+                    "input_path": input_path,
+                    "placeholder": placeholder,
+                }
+            )
+            if placeholder:
+                unresolved_inputs.append(input_path)
+
+        upscale_factor = {"2x": 2, "4x": 4}.get(project.timeline.upscale, 1)
+        render_width, render_height = width * upscale_factor, height * upscale_factor
+        output_path = str(project.export.get("output_path", "salma_video_output.mp4"))
+        subtitle_cues = [
+            cue
+            for cue in project.timeline.audio_cues
+            if cue.kind in {"dialogue", "voiceover"} and cue.text
         ]
+        subtitle_path = str(
+            project.export.get(
+                "subtitle_path",
+                str(output_path.rsplit(".", 1)[0]) + ".srt",
+            )
+        )
+        argv = _ffmpeg_argv(
+            inputs,
+            audio_inputs,
+            render_width,
+            render_height,
+            project.timeline.fps,
+            output_path,
+            subtitle_path if subtitle_cues else None,
+        )
         return {
             "kind": "ffmpeg_render_plan",
             "inputs": inputs,
-            "audio_cues": [asdict(cue) for cue in project.timeline.audio_cues],
+            "audio_cues": audio_inputs,
+            "subtitle_cues": [asdict(cue) for cue in subtitle_cues],
+            "subtitle_path": subtitle_path if subtitle_cues else None,
             "width": width,
             "height": height,
+            "resolution": resolution,
+            "render_width": render_width,
+            "render_height": render_height,
             "fps": project.timeline.fps,
             "upscale": project.timeline.upscale,
+            "unresolved_inputs": unresolved_inputs,
+            "ffmpeg_argv": argv,
+            "ffmpeg_command": shell_join(argv) if argv else None,
+            "output_path": output_path,
             "command": {
                 "video_codec": "libx264",
                 "audio_codec": "aac",
-                "filter": f"scale={width}:{height},fps={project.timeline.fps}",
+                "filter": (
+                    f"scale={render_width}:{render_height},fps={project.timeline.fps}"
+                ),
             },
-            "execution": "not_run",
+            "execution": "not_run; replace listed placeholder media paths before rendering",
+        }
+
+    def export_script(self, project: ProjectSpec) -> str:
+        plan = self.export_plan(project)
+        warning = ""
+        if plan["unresolved_inputs"]:
+            paths = "\n".join(f"#   {path}" for path in plan["unresolved_inputs"])
+            warning = (
+                "# Replace these placeholder paths with locally available media "
+                "before running:\n"
+                f"{paths}\n"
+            )
+        if not plan["ffmpeg_argv"]:
+            return (
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                '# No shots exist yet. Create a scenario before rendering.\n'
+                'echo "No shots exist yet. Create a scenario before rendering." >&2\n'
+                "exit 1\n"
+            )
+        subtitle_setup = ""
+        if plan["subtitle_cues"]:
+            subtitle_data = base64.b64encode(
+                _subtitle_text(plan["subtitle_cues"]).encode("utf-8")
+            ).decode("ascii")
+            subtitle_setup = (
+                f"printf '%s' {shell_join([subtitle_data])} | base64 -d > "
+                f"{shell_join([plan['subtitle_path']])}\n"
+            )
+        return (
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            f"{warning}"
+            f"{subtitle_setup}"
+            f"{plan['ffmpeg_command']}\n"
+        )
+
+    def render(
+        self,
+        project: ProjectSpec,
+        output_path: str | None = None,
+        dry_run: bool = True,
+        timeout: int = 1800,
+    ) -> dict[str, Any]:
+        if output_path:
+            project.export["output_path"] = output_path
+            project.export["subtitle_path"] = (
+                str(output_path.rsplit(".", 1)[0]) + ".srt"
+            )
+        plan = self.export_plan(project)
+        ffmpeg = shutil.which("ffmpeg")
+        if dry_run:
+            return {
+                "ok": True,
+                "dry_run": True,
+                "ffmpeg_found": bool(ffmpeg),
+                "command": plan["ffmpeg_command"],
+                "plan": plan,
+            }
+        if not ffmpeg:
+            return {
+                "ok": False,
+                "dry_run": True,
+                "reason": "ffmpeg_not_found",
+                "plan": plan,
+                "fallback": "Download the render plan or install ffmpeg.",
+            }
+        if plan["unresolved_inputs"]:
+            return {
+                "ok": False,
+                "dry_run": True,
+                "reason": "unresolved_media_inputs",
+                "missing_inputs": plan["unresolved_inputs"],
+                "plan": plan,
+                "fallback": "Replace mock media placeholders with local files.",
+            }
+        for item in [*plan["inputs"], *plan["audio_cues"]]:
+            path = item["input_path"]
+            if not path.startswith(("http://", "https://")) and not Path(path).is_file():
+                return {
+                    "ok": False,
+                    "dry_run": True,
+                    "reason": "media_file_not_found",
+                    "missing_inputs": [path],
+                    "plan": plan,
+                }
+        Path(plan["output_path"]).parent.mkdir(parents=True, exist_ok=True)
+        if plan["subtitle_cues"]:
+            subtitle_path = Path(plan["subtitle_path"])
+            subtitle_path.parent.mkdir(parents=True, exist_ok=True)
+            subtitle_path.write_text(_subtitle_text(plan["subtitle_cues"]), encoding="utf-8")
+        command = list(plan["ffmpeg_argv"])
+        command[0] = ffmpeg
+        try:
+            result = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            return {
+                "ok": False,
+                "dry_run": False,
+                "reason": "render_timeout",
+                "timeout": timeout,
+                "stderr_tail": (exc.stderr or "")[-1000:],
+                "plan": plan,
+            }
+        return {
+            "ok": result.returncode == 0,
+            "dry_run": False,
+            "returncode": result.returncode,
+            "output_path": plan["output_path"],
+            "stderr_tail": result.stderr[-1000:],
+            "plan": plan,
         }
 
     def _generate(self, project: ProjectSpec, shot: Shot) -> bool:
@@ -116,9 +336,22 @@ class TimelineAssembler:
                     duration_sec=shot.duration_sec,
                     asset_refs=list(shot.asset_refs),
                     input_frames=list(shot.input_frames),
+                    start_frame=shot.start_frame,
+                    end_frame=shot.end_frame,
                     source_video=shot.source_video,
+                    parameters=style_parameters(project, shot),
                 )
             )
+            previous_uri = shot.output_uri
+            if (
+                previous_uri
+                and previous_uri != result.output_uri
+                and not any(
+                    variant.get("output_uri") == previous_uri
+                    for variant in shot.variants
+                )
+            ):
+                shot.variants.append(_shot_snapshot(shot))
             shot.output_uri = result.output_uri
             shot.status = "locked"
             shot.errors.clear()
@@ -129,3 +362,127 @@ class TimelineAssembler:
             )
             shot.status = "needs_regen"
             return False
+
+
+def _shot_snapshot(shot: Shot) -> dict[str, Any]:
+    snapshot = asdict(shot)
+    snapshot["variants"] = []
+    return snapshot
+
+
+def _local_input_path(uri: str | None, fallback: str) -> str:
+    if not uri or uri.startswith("mock://"):
+        return fallback
+    parsed = urlparse(uri)
+    if parsed.scheme == "file":
+        return unquote(parsed.path)
+    if parsed.scheme and parsed.scheme not in {"http", "https"}:
+        return fallback
+    return uri
+
+
+def _ffmpeg_argv(
+    video_inputs: list[dict[str, Any]],
+    audio_inputs: list[dict[str, Any]],
+    width: int,
+    height: int,
+    fps: int,
+    output_path: str,
+    subtitle_path: str | None,
+) -> list[str]:
+    argv = ["ffmpeg", "-y"]
+    for item in video_inputs:
+        argv.extend(["-i", item["input_path"]])
+    for item in audio_inputs:
+        argv.extend(["-i", item["input_path"]])
+    if subtitle_path:
+        argv.extend(["-i", subtitle_path])
+    if not video_inputs:
+        return []
+    video_duration = sum(float(item["duration_sec"]) for item in video_inputs)
+
+    filters: list[str] = []
+    video_labels = []
+    for index in range(len(video_inputs)):
+        label = f"v{index}"
+        filters.append(
+            f"[{index}:v]scale={width}:{height}:"
+            "force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"
+            f"fps={fps},setsar=1[{label}]"
+        )
+        video_labels.append(f"[{label}]")
+    filters.append(
+        "".join(video_labels)
+        + f"concat=n={len(video_inputs)}:v=1:a=0[vout]"
+    )
+    argv.extend(["-filter_complex", ";".join(filters), "-map", "[vout]"])
+
+    if audio_inputs:
+        audio_offset = len(video_inputs)
+        audio_labels = []
+        for index, cue in enumerate(audio_inputs):
+            input_index = audio_offset + index
+            label = f"a{index}"
+            chain = []
+            if cue["duration_sec"] is not None:
+                chain.append(f"atrim=duration={cue['duration_sec']:.3f}")
+            chain.extend(
+                [
+                    "asetpts=PTS-STARTPTS",
+                    f"volume={cue['gain_db']:.2f}dB",
+                    f"adelay={int((cue['start_sec'] + cue['offset_sec']) * 1000)}:all=1",
+                ]
+            )
+            filters.append(f"[{input_index}:a]" + ",".join(chain) + f"[{label}]")
+            audio_labels.append(f"[{label}]")
+        filters.append(
+            "".join(audio_labels)
+            + f"amix=inputs={len(audio_inputs)}:duration=longest:dropout_transition=0[aout]"
+        )
+        argv[-3] = ";".join(filters)
+        argv.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"])
+    else:
+        argv.extend(["-an"])
+    if subtitle_path:
+        argv.extend(
+            [
+                "-map",
+                f"{len(video_inputs) + len(audio_inputs)}:s:0",
+                "-c:s",
+                "mov_text",
+            ]
+        )
+    argv.extend(
+        [
+            "-t",
+            f"{video_duration:.3f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "20",
+            "-r",
+            str(fps),
+            output_path,
+        ]
+    )
+    return argv
+
+
+def _subtitle_text(cues: list[dict[str, Any]]) -> str:
+    def stamp(seconds: float) -> str:
+        millis = round(seconds * 1000)
+        hours, remainder = divmod(millis, 3_600_000)
+        minutes, remainder = divmod(remainder, 60_000)
+        whole_seconds, milliseconds = divmod(remainder, 1000)
+        return f"{hours:02}:{minutes:02}:{whole_seconds:02},{milliseconds:03}"
+
+    chunks = []
+    for index, cue in enumerate(cues, start=1):
+        start = float(cue["start_sec"]) + float(cue["offset_sec"])
+        end = start + float(cue["duration_sec"] or 4)
+        text = str(cue["text"]).replace("-->", "→").replace("\r", "").strip()
+        chunks.append(f"{index}\n{stamp(start)} --> {stamp(end)}\n{text}\n")
+    return "\n".join(chunks)

@@ -27,9 +27,7 @@ class AssetsRegistry:
 
     def apply_to_project(self, project: ProjectSpec) -> None:
         project.assets = [
-            asset
-            for versions in self._assets.values()
-            for asset in versions
+            *self.all_assets()
         ]
         project.asset_bindings = {
             role: list(ids) for role, ids in self.bindings.items()
@@ -66,6 +64,13 @@ class AssetsRegistry:
 
     def latest_assets(self) -> list[AssetRef]:
         return [versions[-1] for versions in self._assets.values()]
+
+    def all_assets(self) -> list[AssetRef]:
+        return [
+            asset
+            for versions in self._assets.values()
+            for asset in versions
+        ]
 
     def to_dict(self) -> dict[str, object]:
         return {

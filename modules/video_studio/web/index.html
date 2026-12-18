@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101116" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%23b7a0ff%22/><text x=%2250%22 y=%2270%22 text-anchor=%22middle%22 font-size=%2270%22 font-family=%22sans-serif%22 fill=%22%23101116%22>S</text></svg>" />
+    <title>Salma Video Studio</title>
+    <link rel="stylesheet" href="/studio.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Salma Video Studio home">
+          <span class="brand-mark">S</span>
+          <span class="brand-name">SALMA <b>STUDIO</b><small>VIDEO WORKSPACE</small></span>
+        </a>
+        <div class="project-heading">
+          <span class="eyebrow">PROJECT</span>
+          <strong id="project-title">Loading project…</strong>
+        </div>
+        <div class="top-controls">
+          <label class="compact-control">FORMAT
+            <select id="aspect-ratio" aria-label="Export aspect ratio">
+              <option value="16:9">16:9</option>
+              <option value="9:16">9:16</option>
+              <option value="1:1">1:1</option>
+            </select>
+          </label>
+          <label class="compact-control">FPS
+            <select id="fps" aria-label="Export frames per second">
+              <option>24</option><option>25</option><option>30</option><option>60</option>
+            </select>
+          </label>
+          <label class="compact-control">SIZE
+            <select id="resolution" aria-label="Export resolution">
+              <option value="1080">1080p</option><option value="720">720p</option><option value="2160">4K</option>
+            </select>
+          </label>
+          <span id="save-state" class="save-state"><i></i> All changes saved</span>
+          <button id="export-button" class="button button-primary"><span>↗</span> Final export</button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <aside class="asset-sidebar">
+          <div class="panel-heading">
+            <div><span class="eyebrow">LIBRARY</span><h2>Assets</h2></div>
+            <button id="add-asset-toggle" class="icon-button" aria-label="Add asset">＋</button>
+          </div>
+          <p class="muted sidebar-intro">Characters, places and visual references for your story.</p>
+          <div id="asset-form-wrap" class="form-wrap hidden">
+            <form id="asset-form" class="stack-form">
+              <label>Name<input name="name" required placeholder="e.g. Maya Chen" /></label>
+              <label>Type<select name="role"><option value="character">Character</option><option value="location">Location</option><option value="style">Style reference</option><option value="dialogue">Dialogue audio</option><option value="voiceover">Voiceover audio</option><option value="sfx">Sound effect</option><option value="music">Music</option></select></label>
+              <label>Description<input name="description" placeholder="Visual details or reference" /></label>
+              <label>Media path / URL<input name="uri" placeholder="Local audio path or reference URL" /></label>
+              <label>Reference image<input name="image" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+              <button class="button button-primary" type="submit">Add to library</button>
+            </form>
+          </div>
+          <div id="asset-list" class="asset-list"></div>
+          <section class="sidebar-settings">
+            <div class="settings-heading"><span class="eyebrow">STYLE &amp; MOTION</span><strong>Visual direction</strong></div>
+            <form id="style-form" class="style-form">
+              <label>Preset<select name="name" id="style-preset"></select></label>
+              <label>Custom profile name<input id="style-custom-name" placeholder="Optional custom style" /></label>
+              <label>Palette <input name="palette" id="style-palette" value="#1b2430, #c79a65, #e7ded0" /></label>
+              <label>Color grade<input name="color_grading" id="style-grading" /></label>
+              <label>Lighting<input name="lighting" id="style-lighting" /></label>
+              <label>Texture<input name="texture" id="style-texture" /></label>
+              <div class="range-control"><label for="contrast">Contrast <output id="contrast-value"></output></label><input id="contrast" name="contrast" type="range" min="0.5" max="1.8" step="0.05" /></div>
+              <div class="range-control"><label for="intensity">Visual intensity <output id="intensity-value"></output></label><input id="intensity" name="visual_intensity" type="range" min="0" max="1" step="0.05" /></div>
+              <div class="range-control"><label for="grain">Grain <output id="grain-value"></output></label><input id="grain" name="grain" type="range" min="0" max="1" step="0.05" /></div>
+              <div class="range-control"><label for="brush">Brush strength <output id="brush-value"></output></label><input id="brush" name="brush_strength" type="range" min="0" max="1" step="0.05" /></div>
+              <div class="range-control"><label for="motion-speed">Motion speed <output id="motion-speed-value"></output></label><input id="motion-speed" name="motion_speed" type="range" min="0.25" max="3" step="0.05" /></div>
+              <div class="range-control"><label for="playback-speed">Slow / fast motion <output id="playback-speed-value"></output></label><input id="playback-speed" name="playback_speed" type="range" min="0.25" max="4" step="0.05" /></div>
+              <label>Camera<select name="camera_motion" id="camera-motion"><option>pan</option><option>tilt</option><option>dolly</option><option>zoom</option><option>orbit</option><option>handheld</option><option>static</option></select></label>
+              <label>Transition<select name="transition" id="transition"><option>cut</option><option>dissolve</option><option>wipe</option><option>whip</option><option>glitch</option></select></label>
+              <div class="range-control"><label for="shake">Camera shake <output id="shake-value"></output></label><input id="shake" name="camera_shake" type="range" min="0" max="1" step="0.05" /></div>
+              <div class="range-control"><label for="dof">Depth of field <output id="dof-value"></output></label><input id="dof" name="depth_of_field" type="range" min="0" max="1" step="0.05" /></div>
+              <button class="button button-quiet" type="submit">Save visual direction</button>
+            </form>
+          </section>
+          <section class="sidebar-settings provider-settings">
+            <div class="settings-heading"><span class="eyebrow">PROVIDERS</span><strong>Generation settings</strong></div>
+            <form id="provider-form" class="style-form">
+              <label>Video<select name="video" id="video-provider"><option value="mock">Deterministic mock</option><option value="dry_run">Dry run</option><option value="kling">Kling · template</option><option value="wan">Wan / One2.2 · template</option><option value="veo">Veo / Flow · template</option><option value="local">Local model · template</option></select></label>
+              <label>Image<select name="image" id="image-provider"><option value="mock">Mock / references</option><option value="dry_run">Dry run</option><option value="kling">Kling · template</option><option value="wan">Wan / One2.2 · template</option><option value="local">Local model · template</option></select></label>
+              <label>Audio<select name="audio" id="audio-provider"><option value="mock">Cue planning</option><option value="dry_run">Dry run</option><option value="audio_local">Local audio · template</option><option value="local">Local model · template</option></select></label>
+              <p id="provider-note" class="muted">Mock generation is local and deterministic. External templates require a provider adapter and environment credentials.</p>
+              <button class="button button-quiet" type="submit">Save providers</button>
+            </form>
+          </section>
+          <div class="sidebar-foot"><span class="online-dot"></span> Local project · saved on this device</div>
+        </aside>
+
+        <main class="main-content">
+          <section class="story-section">
+            <div class="section-title-row">
+              <div><span class="eyebrow">DIRECTOR'S DESK</span><h1>Build your story</h1></div>
+              <button id="scenario-toggle" class="button button-quiet">＋ New scenario</button>
+            </div>
+            <div id="scenario-editor" class="scenario-editor hidden">
+              <form id="scenario-form">
+                <div class="scenario-toolbar">
+                  <div><strong>Start from a scenario</strong><span>Markdown headings or a ProjectSpec JSON document</span></div>
+                  <div class="scenario-actions">
+                    <select id="scenario-format" aria-label="Scenario format"><option value="markdown">Markdown</option><option value="json">Project JSON</option></select>
+                    <button class="button button-primary" type="submit">Create &amp; generate</button>
+                  </div>
+                </div>
+                <textarea id="scenario-text" rows="8" placeholder="# The Last Light&#10;&#10;## At the harbor&#10;&#10;### The arrival&#10;A lone traveler steps into the golden dusk."></textarea>
+                <label class="title-input">Project title <input id="scenario-title" placeholder="Optional — inferred from the scenario" /></label>
+              </form>
+            </div>
+            <div class="story-meta">
+              <div class="story-count"><span id="shot-count">0</span> SHOTS <span class="meta-divider">·</span> <span id="done-count">0</span> READY</div>
+              <div class="story-tools"><span class="provider-badge"><i></i> MOCK ENGINE</span><button id="validate-button" class="text-button">Check project</button></div>
+            </div>
+            <div id="scene-list" class="scene-list"></div>
+            <div id="empty-state" class="empty-state">
+              <div class="empty-icon">✳</div>
+              <h2>Your next story starts here</h2>
+              <p>Write a scenario to turn it into editable shots. Mock generation records identifiers and does not create video files.</p>
+              <button id="empty-create" class="button button-primary">Create a scenario</button>
+            </div>
+          </section>
+          <section class="audio-section">
+            <div class="section-title-row audio-title">
+              <div><span class="eyebrow">SOUND DESIGN</span><h2>Audio cues</h2></div>
+              <button id="add-audio-toggle" class="button button-quiet">＋ Add audio cue</button>
+            </div>
+            <form id="audio-form" class="audio-form hidden">
+              <label>Track type<select name="kind"><option value="dialogue">Dialogue</option><option value="voiceover">Voiceover</option><option value="sfx">Sound effect</option><option value="music">Music</option></select></label>
+              <label>Label / cue text<input name="text" placeholder="Soft strings enter" /></label>
+              <label>Start (s)<input name="start_sec" type="number" min="0" step="0.1" value="0" required /></label>
+              <label>Offset (s)<input name="offset_sec" type="number" min="0" step="0.1" value="0" required /></label>
+              <label>Duration (s)<input name="duration_sec" type="number" min="0.1" step="0.1" placeholder="Auto" /></label>
+              <label>Gain (dB)<input name="gain_db" type="number" step="0.5" value="0" required /></label>
+              <label>Source asset<select name="asset_id" id="audio-source"><option value="">No attached media</option></select></label>
+              <button class="button button-primary" type="submit">Add cue</button>
+            </form>
+            <div id="audio-tracks" class="audio-tracks"></div>
+          </section>
+        </main>
+      </div>
+
+      <footer class="timeline-dock">
+        <div class="timeline-head">
+          <div><span class="eyebrow">SEQUENCE</span><strong>Timeline</strong></div>
+          <div class="timeline-legend"><span><i class="legend-video"></i> Video</span><span><i class="legend-audio"></i> Audio</span><span id="timeline-duration">0:00</span></div>
+        </div>
+        <div id="timeline-content" class="timeline-content">
+          <div class="track-labels"><span>VIDEO</span><span>DIALOGUE</span><span>VOICEOVER</span><span>SFX</span><span>MUSIC</span></div>
+          <div id="timeline-ruler" class="timeline-ruler"></div>
+        </div>
+      </footer>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <dialog id="export-dialog" class="export-dialog">
+        <div class="dialog-heading"><div><span class="eyebrow">RENDER SETUP</span><h2>Export plan</h2></div><button id="close-export" class="icon-button" aria-label="Close">×</button></div>
+        <div class="export-options">
+          <label>Aspect ratio<select id="export-aspect"><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option><option value="1:1">1:1 · Square</option></select></label>
+          <label>Upscale<select id="upscale"><option value="">Original resolution</option><option value="2x">2× upscale</option><option value="4x">4× upscale</option></select></label>
+          <label>Render mode<select id="render-mode"><option value="true">Dry run / plan</option><option value="false">Render with ffmpeg</option></select></label>
+        </div>
+        <label class="output-path">Output path<input id="output-path" value="salma_video_output.mp4" /></label>
+        <p id="render-message" class="muted">Mock clips are placeholders; replace them with local media before a real render.</p>
+        <video id="render-preview" class="render-preview hidden" controls></video>
+        <pre id="render-plan"></pre>
+        <div class="dialog-actions"><span id="render-status">Autosaves to the project JSON</span><div><a id="download-command" class="button button-quiet" href="/api/render-plan/script">Download ffmpeg script</a> <a id="download-plan" class="button button-quiet" href="/api/render-plan/download">Download JSON</a> <button id="run-render" class="button button-primary">Create export</button></div></div>
+      </dialog>
+      <div id="busy-overlay" class="busy-overlay hidden"><span class="spinner"></span><span>Working on your story…</span></div>
+    </div>
+    <script type="module" src="/studio.js"></script>
+  </body>
+</html>

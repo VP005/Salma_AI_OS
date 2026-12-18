@@ -1,0 +1,540 @@
+const $ = (selector, root = document) => root.querySelector(selector);
+const sceneList = $("#scene-list");
+let state;
+let toastTimer;
+
+async function request(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+  });
+  const data = response.status === 204 ? {} : await response.json();
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  return data;
+}
+
+function notify(message, error = false) {
+  const toast = $("#toast");
+  toast.textContent = message;
+  toast.classList.toggle("error", error);
+  toast.classList.add("visible");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("visible"), 2800);
+}
+
+function setBusy(busy) {
+  $("#busy-overlay").classList.toggle("hidden", !busy);
+}
+
+async function mutate(path, method = "POST", body) {
+  $("#save-state").classList.add("saving");
+  try {
+    const result = await request(path, {
+      method,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    await refresh();
+    $("#save-state").classList.remove("saving", "error");
+    notify("Project saved");
+    return result;
+  } catch (error) {
+    $("#save-state").classList.remove("saving");
+    $("#save-state").classList.add("error");
+    notify(error.message, true);
+    throw error;
+  }
+}
+
+async function refresh() {
+  state = await request("/api/state");
+  render();
+}
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+}
+
+function render() {
+  const project = state.project;
+  $("#project-title").textContent = project.title;
+  $("#shot-count").textContent = state.summary.shot_count;
+  $("#done-count").textContent = state.summary.completed;
+  $("#empty-state").classList.toggle("hidden", state.summary.shot_count > 0);
+  $("#scene-list").classList.toggle("hidden", state.summary.shot_count === 0);
+  $("#aspect-ratio").value = project.timeline.aspect_ratio;
+  $("#fps").value = String(project.timeline.fps);
+  $("#export-aspect").value = project.timeline.aspect_ratio;
+  $("#upscale").value = project.timeline.upscale || "";
+  $("#resolution").value = String(project.export.resolution || 1080);
+  $("#output-path").value = project.export.output_path || "salma_video_output.mp4";
+  renderAssets();
+  renderScenes();
+  renderAudio();
+  renderTimeline();
+  renderStyle();
+  renderProviders();
+}
+
+function renderAssets() {
+  const target = $("#asset-list");
+  if (!state.assets.length) {
+    target.innerHTML = '<div class="muted">No assets yet. Add a character, location or style reference.</div>';
+    return;
+  }
+  target.innerHTML = state.assets.map((asset) => {
+    const name = asset.metadata?.name || asset.asset_id;
+    const icon = asset.kind === "character" ? "◉" : asset.kind === "location" ? "⌖" : "✳";
+    const avatar = asset.metadata?.mime_type
+      ? `<img class="asset-image" src="/api/assets/${encodeURIComponent(asset.asset_id)}/image" alt="" />`
+      : `<div class="asset-avatar">${icon}</div>`;
+    return `<article class="asset-card" data-role="${esc(asset.kind)}">
+      ${avatar}
+      <div><div class="asset-name" title="${esc(asset.metadata?.description || name)}">${esc(name)}</div>
+        <div class="asset-kind">${esc(asset.kind)} · v${asset.version}</div></div>
+      <button class="asset-delete" data-delete-asset="${esc(asset.asset_id)}" aria-label="Delete ${esc(name)}">×</button>
+    </article>`;
+  }).join("");
+}
+
+function renderStyle() {
+  const style = state.project.style;
+  const preset = $("#style-preset");
+  if (!preset.options.length) {
+    preset.innerHTML = Object.keys(state.styles)
+      .map((name) => `<option>${esc(name)}</option>`)
+      .join("");
+  }
+  preset.value = style.name;
+  $("#style-custom-name").value = state.styles[style.name] ? "" : style.name;
+  $("#style-palette").value = style.palette.join(", ");
+  $("#style-grading").value = style.color_grading;
+  $("#style-lighting").value = style.lighting;
+  $("#style-texture").value = style.texture;
+  $("#contrast").value = style.contrast;
+  $("#intensity").value = style.visual_intensity;
+  $("#grain").value = style.grain;
+  $("#brush").value = style.brush_strength;
+  $("#motion-speed").value = style.motion_speed;
+  $("#playback-speed").value = style.playback_speed;
+  $("#camera-motion").value = style.camera_motion;
+  $("#transition").value = style.transition;
+  $("#shake").value = style.camera_shake;
+  $("#dof").value = style.depth_of_field;
+  for (const id of ["contrast", "intensity", "grain", "brush", "motion-speed", "playback-speed", "shake", "dof"]) {
+    const element = $(`#${id}`);
+    $(`#${id}-value`).value = element.value;
+    $(`#${id}-value`).textContent = element.value;
+  }
+}
+
+function renderProviders() {
+  const providers = state.project.provider_settings || {};
+  $("#video-provider").value = providers.video || "mock";
+  $("#image-provider").value = providers.image || "mock";
+  $("#audio-provider").value = providers.audio || "mock";
+  const configured = [
+    ["Video", providers.video || "mock"],
+    ["Image", providers.image || "mock"],
+    ["Audio", providers.audio || "mock"],
+  ];
+  const templateNotes = configured
+    .filter(([, key]) => !["mock", "dry_run"].includes(key))
+    .map(([kind, key]) => {
+      const info = state.provider_templates?.[key];
+      return info
+        ? `${kind}: ${info.label} template · adapter ${info.adapter_ready ? "ready" : "not installed"} · env credential ${info.credential_present ? "present" : "missing"}`
+        : `${kind}: unsupported provider template`;
+    });
+  $("#provider-note").textContent = templateNotes.length
+    ? `${templateNotes.join(" · ")}. Secrets are never stored in the project.`
+    : "Mock/dry-run runs locally. External templates need an adapter and environment credentials.";
+}
+
+function renderScenes() {
+  const assets = state.assets;
+  sceneList.innerHTML = state.project.scenes.map((scene, sceneIndex) => `
+    <article class="scene-card">
+      <div class="scene-heading"><span class="scene-index">SC ${String(sceneIndex + 1).padStart(2, "0")}</span>
+        <strong>${esc(scene.title)}</strong><span class="scene-desc">${esc(scene.description)}</span>
+        <button class="small-button scene-build" data-build-scene="${esc(scene.scene_id)}">Generate chapter</button></div>
+      ${scene.shots.map((shot, shotIndex) => shotMarkup(shot, shotIndex, assets)).join("")}
+    </article>`).join("");
+}
+
+function shotMarkup(shot, index, assets) {
+  const choices = assets.map((asset) => {
+    const name = asset.metadata?.name || asset.asset_id;
+    const checked = shot.asset_refs.includes(asset.asset_id) ? " selected" : "";
+    return `<option value="${esc(asset.asset_id)}"${checked}>${esc(name)}</option>`;
+  }).join("");
+  const modes = ["text_to_video", "frames_to_video", "references_to_video", "video_to_video", "extend"];
+  const modeOptions = modes.map((mode) => `<option value="${mode}"${shot.mode === mode ? " selected" : ""}>${mode.replaceAll("_", " ")}</option>`).join("");
+  const preview = shot.output_uri && !shot.output_uri.startsWith("mock://")
+    ? `<video class="shot-preview-video" controls preload="none" src="/api/shots/${encodeURIComponent(shot.shot_id)}/preview"></video>`
+    : `<div class="shot-preview"><span>${esc(shot.prompt.slice(0, 90))}</span><span class="preview-tag">${shot.output_uri ? "MOCK URI" : "STORYBOARD"}</span></div>`;
+  return `<section class="shot-card" data-shot-id="${esc(shot.shot_id)}">
+    <span class="shot-marker"></span>
+    <div class="shot-top"><span class="shot-name">Shot ${String(index + 1).padStart(2, "0")}</span>
+      <span class="status status-${esc(shot.status)}">${esc(shot.status.replace("_", " "))}</span>
+      <span class="shot-duration">${Number(shot.duration_sec).toFixed(1)}s</span></div>
+    ${preview}
+    <textarea class="shot-prompt" aria-label="Shot prompt">${esc(shot.prompt)}</textarea>
+    <div class="shot-parameters">
+      <label>Mode <select class="shot-mode">${modeOptions}</select></label>
+      <label>Start frame <input class="shot-start-frame" value="${esc(shot.start_frame || "")}" placeholder="URL or local path" /></label>
+      <label>End frame <input class="shot-end-frame" value="${esc(shot.end_frame || "")}" placeholder="Optional" /></label>
+      <label>Source clip <input class="shot-source-video" value="${esc(shot.source_video || "")}" placeholder="Video URL or path" /></label>
+    </div>
+    <div class="shot-bottom">
+      ${shot.asset_refs.map((id) => {
+        const asset = assets.find((item) => item.asset_id === id);
+        return asset ? `<span class="asset-chip">${esc(asset.metadata?.name || asset.asset_id)}</span>` : "";
+      }).join("")}
+      ${assets.length ? `<select class="asset-picker" multiple aria-label="Link assets to shot" title="Ctrl/Cmd-click to select assets">${choices}</select>` : ""}
+      ${shot.output_uri ? `<span class="shot-uri" title="${esc(shot.output_uri)}">${esc(shot.output_uri)}</span>` : ""}
+      <div class="shot-actions">
+        <button class="small-button" data-action="edit">Save edit</button>
+        <button class="small-button regen" data-action="regenerate">↻ Regenerate</button>
+        <button class="small-button" data-action="extend">＋ Extend</button>
+        <button class="small-button ${shot.status === "locked" ? "locked" : ""}" data-action="lock">${shot.status === "locked" ? "Unlock" : "Lock"}</button>
+      </div>
+      ${shot.variants?.length ? `<details class="shot-variants"><summary>Compare ${shot.variants.length} previous variant${shot.variants.length === 1 ? "" : "s"}</summary>
+        <div class="variant-row"><b>Current</b><span>${esc(shot.prompt)}</span></div>
+        ${shot.variants.map((variant, variantIndex) => `<div class="variant-row"><b>v${variantIndex + 1}</b><span>${esc(variant.prompt)}</span><button data-restore-variant="${variantIndex}">Restore prompt</button></div>`).join("")}</details>` : ""}
+    </div>
+    ${shot.errors?.length ? `<div class="muted" role="alert">${shot.errors.map((e) => esc(e.message)).join(" · ")}</div>` : ""}
+  </section>`;
+}
+
+function renderAudio() {
+  const cues = state.project.timeline.audio_cues;
+  const source = $("#audio-source");
+  const assetChoices = '<option value="">No attached media</option>' + state.assets
+    .filter((asset) => ["dialogue", "voiceover", "sfx", "music"].includes(asset.kind))
+    .map((asset) => `<option value="${esc(asset.asset_id)}">${esc(asset.metadata?.name || asset.asset_id)} · v${asset.version}</option>`)
+    .join("");
+  source.innerHTML = assetChoices;
+  $("#audio-tracks").innerHTML = cues.map((cue) => `
+    <div class="audio-track" data-audio-id="${esc(cue.cue_id)}">
+      <select class="audio-edit-kind" aria-label="Audio cue type">${["dialogue", "voiceover", "sfx", "music"].map((kind) => `<option${cue.kind === kind ? " selected" : ""}>${kind}</option>`).join("")}</select>
+      <input class="audio-edit-text" aria-label="Audio cue label" value="${esc(cue.text || "")}" placeholder="Cue label" />
+      <select class="audio-edit-asset" aria-label="Audio source">${assetChoices.replace(`value="${esc(cue.asset_id || "")}"`, `value="${esc(cue.asset_id || "")}" selected`)}</select>
+      <input class="audio-edit-start" aria-label="Start seconds" type="number" min="0" step="0.1" value="${Number(cue.start_sec)}" />
+      <input class="audio-edit-offset" aria-label="Offset seconds" type="number" min="0" step="0.1" value="${Number(cue.offset_sec)}" />
+      <input class="audio-edit-duration" aria-label="Duration seconds" type="number" min="0.1" step="0.1" value="${cue.duration_sec ?? ""}" placeholder="Auto" />
+      <input class="audio-edit-gain" aria-label="Gain in dB" type="number" step="0.5" value="${Number(cue.gain_db)}" />
+      <button class="small-button" data-save-audio>Save</button>
+      <button class="audio-delete" data-delete-audio="${esc(cue.cue_id)}" aria-label="Delete audio cue">×</button>
+    </div>`).join("") || '<div class="muted">Dialogue, voiceover, effects and music cues will appear here.</div>';
+}
+
+function renderTimeline() {
+  const shots = state.project.timeline.shot_order.map((id) => state.project.scenes.flatMap((scene) => scene.shots).find((shot) => shot.shot_id === id)).filter(Boolean);
+  const row = (items, kind) => `<div class="timeline-row">${items.map((item) => {
+    const title = kind === "video" ? item.prompt : item.text || item.kind;
+    const width = Math.max(80, Math.min(230, Number(item.duration_sec || 4) * 28));
+    const variant = kind === "video" ? "" : item.kind === "music" ? " music" : " audio";
+    const start = kind === "video" ? 0 : Number(item.start_sec || 0) + Number(item.offset_sec || 0);
+    const offset = Math.min(1200, Math.max(0, start * 28));
+    return `<div class="timeline-clip${variant}" style="width:${width}px;margin-left:${offset}px" title="${esc(title)}">${esc(title.slice(0, 40))}</div>`;
+  }).join("")}</div>`;
+  const cues = state.project.timeline.audio_cues;
+  $("#timeline-ruler").innerHTML = [
+    row(shots, "video"),
+    row(cues.filter((cue) => cue.kind === "dialogue"), "dialogue"),
+    row(cues.filter((cue) => cue.kind === "voiceover"), "voiceover"),
+    row(cues.filter((cue) => cue.kind === "sfx"), "sfx"),
+    row(cues.filter((cue) => cue.kind === "music"), "music"),
+  ].join("");
+  const videoDuration = shots.reduce((total, shot) => total + Number(shot.duration_sec), 0);
+  const audioDuration = cues.reduce(
+    (total, cue) => Math.max(total, Number(cue.start_sec) + Number(cue.offset_sec) + Number(cue.duration_sec || 0)),
+    0,
+  );
+  const seconds = Math.max(videoDuration, audioDuration);
+  $("#timeline-duration").textContent = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+}
+
+$("#scenario-toggle").addEventListener("click", () => $("#scenario-editor").classList.toggle("hidden"));
+$("#empty-create").addEventListener("click", () => {
+  $("#scenario-editor").classList.remove("hidden");
+  $("#scenario-text").focus();
+});
+$("#scenario-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setBusy(true);
+  try {
+    const result = await mutate("/api/project", "POST", {
+      scenario: $("#scenario-text").value,
+      source_type: $("#scenario-format").value,
+      title: $("#scenario-title").value || null,
+    });
+    $("#scenario-editor").classList.add("hidden");
+    notify(`Scenario created · ${result.build.generated.length} shots generated`);
+  } catch {}
+  finally { setBusy(false); }
+});
+
+$("#add-asset-toggle").addEventListener("click", () => {
+  $("#asset-form-wrap").classList.toggle("hidden");
+  $("#asset-form").elements.name.focus();
+});
+$("#asset-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const formData = new FormData(event.currentTarget);
+  const form = Object.fromEntries(formData);
+  const image = formData.get("image");
+  if (image?.size) {
+    if (image.size > 5_000_000) {
+      notify("Reference images must be 5 MB or smaller", true);
+      return;
+    }
+    form.mime_type = image.type;
+    form.data_base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",", 2)[1]);
+      reader.onerror = () => reject(new Error("Could not read the selected image."));
+      reader.readAsDataURL(image);
+    });
+  }
+  delete form.image;
+  try {
+    await mutate("/api/assets", "POST", form);
+    event.currentTarget.reset();
+    $("#asset-form-wrap").classList.add("hidden");
+  } catch {}
+});
+
+sceneList.addEventListener("click", async (event) => {
+  const chapterButton = event.target.closest("[data-build-scene]");
+  if (chapterButton) {
+    setBusy(true);
+    try {
+      const result = await mutate(`/api/scenes/${encodeURIComponent(chapterButton.dataset.buildScene)}/build`, "POST", {});
+      notify(`Chapter complete · ${result.build.generated.length} generated`);
+    } catch {}
+    finally { setBusy(false); }
+    return;
+  }
+  const restore = event.target.closest("[data-restore-variant]");
+  if (restore) {
+    const card = restore.closest("[data-shot-id]");
+    const shot = state.project.scenes.flatMap((scene) => scene.shots).find((item) => item.shot_id === card.dataset.shotId);
+    const variant = shot.variants[Number(restore.dataset.restoreVariant)];
+    try {
+      await mutate(`/api/shots/${encodeURIComponent(shot.shot_id)}/patch`, "POST", { prompt: variant.prompt });
+    } catch {}
+    return;
+  }
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  const card = button.closest("[data-shot-id]");
+  const shotId = card.dataset.shotId;
+  const action = button.dataset.action;
+  try {
+    if (action === "edit") {
+      const selected = [...card.querySelector(".asset-picker")?.selectedOptions || []].map((option) => option.value);
+      await mutate(`/api/shots/${encodeURIComponent(shotId)}/patch`, "POST", {
+        prompt: card.querySelector(".shot-prompt").value,
+        mode: card.querySelector(".shot-mode").value,
+        start_frame: card.querySelector(".shot-start-frame").value || null,
+        end_frame: card.querySelector(".shot-end-frame").value || null,
+        source_video: card.querySelector(".shot-source-video").value || null,
+        ...(state.assets.length ? { asset_refs: selected } : {}),
+      });
+    } else if (action === "regenerate") {
+      setBusy(true);
+      await mutate(`/api/shots/${encodeURIComponent(shotId)}/regenerate`, "POST", {});
+    } else if (action === "extend") {
+      const seconds = Number(prompt("Extend this shot by how many seconds?", "2"));
+      if (!Number.isFinite(seconds) || seconds <= 0) return;
+      setBusy(true);
+      await mutate(`/api/shots/${encodeURIComponent(shotId)}/extend`, "POST", { seconds });
+    } else if (action === "lock") {
+      const current = state.project.scenes.flatMap((scene) => scene.shots).find((shot) => shot.shot_id === shotId);
+      await mutate(`/api/shots/${encodeURIComponent(shotId)}/lock`, "POST", { locked: current.status !== "locked" });
+    }
+  } catch {}
+  finally { setBusy(false); }
+});
+
+$("#asset-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-delete-asset]");
+  if (!button || !confirm("Remove this asset from the project?")) return;
+  try { await mutate(`/api/assets/${encodeURIComponent(button.dataset.deleteAsset)}`, "DELETE"); }
+  catch {}
+});
+$("#add-audio-toggle").addEventListener("click", () => $("#audio-form").classList.toggle("hidden"));
+$("#audio-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  if (!data.asset_id) data.asset_id = null;
+  for (const key of ["start_sec", "offset_sec", "duration_sec", "gain_db"]) {
+    data[key] = data[key] === "" ? null : Number(data[key]);
+  }
+  try {
+    await mutate("/api/audio", "POST", data);
+    event.currentTarget.reset();
+    event.currentTarget.elements.start_sec.value = "0";
+    event.currentTarget.elements.offset_sec.value = "0";
+    event.currentTarget.elements.gain_db.value = "0";
+    $("#audio-form").classList.add("hidden");
+  } catch {}
+});
+$("#audio-tracks").addEventListener("click", async (event) => {
+  const save = event.target.closest("[data-save-audio]");
+  if (save) {
+    const row = save.closest("[data-audio-id]");
+    const number = (selector) => {
+      const value = row.querySelector(selector).value;
+      return value === "" ? null : Number(value);
+    };
+    try {
+      await mutate(`/api/audio/${encodeURIComponent(row.dataset.audioId)}/patch`, "POST", {
+        kind: row.querySelector(".audio-edit-kind").value,
+        text: row.querySelector(".audio-edit-text").value,
+        asset_id: row.querySelector(".audio-edit-asset").value || null,
+        start_sec: number(".audio-edit-start"),
+        offset_sec: number(".audio-edit-offset"),
+        duration_sec: number(".audio-edit-duration"),
+        gain_db: number(".audio-edit-gain"),
+      });
+    } catch {}
+    return;
+  }
+  const button = event.target.closest("[data-delete-audio]");
+  if (button) try { await mutate(`/api/audio/${encodeURIComponent(button.dataset.deleteAudio)}`, "DELETE"); } catch {}
+});
+
+let exportSave;
+function queueExportSave() {
+  clearTimeout(exportSave);
+  exportSave = setTimeout(async () => {
+    try {
+      await mutate("/api/export", "POST", {
+        aspect_ratio: $("#export-aspect").value,
+        fps: Number($("#fps").value),
+        upscale: $("#upscale").value,
+        resolution: Number($("#resolution").value),
+        output_path: $("#output-path").value,
+      });
+      $("#render-plan").textContent = JSON.stringify(state.render_plan, null, 2);
+      $("#aspect-ratio").value = $("#export-aspect").value;
+    } catch {}
+  }, 200);
+}
+$("#aspect-ratio").addEventListener("change", () => {
+  $("#export-aspect").value = $("#aspect-ratio").value;
+  queueExportSave();
+});
+$("#fps").addEventListener("change", queueExportSave);
+$("#export-aspect").addEventListener("change", () => {
+  $("#aspect-ratio").value = $("#export-aspect").value;
+  queueExportSave();
+});
+$("#upscale").addEventListener("change", queueExportSave);
+$("#resolution").addEventListener("change", () => {
+  queueExportSave();
+});
+$("#export-button").addEventListener("click", () => {
+  $("#render-plan").textContent = JSON.stringify(state.render_plan, null, 2);
+  $("#export-dialog").showModal();
+});
+$("#close-export").addEventListener("click", () => $("#export-dialog").close());
+$("#export-dialog").addEventListener("close", () => {
+  $("#download-plan").href = "/api/render-plan/download";
+  $("#download-command").href = "/api/render-plan/script";
+});
+$("#validate-button").addEventListener("click", async () => {
+  try {
+    const result = await request("/api/validate");
+    notify(result.valid ? "Project structure looks good" : result.errors.join("; "), !result.valid);
+  } catch (error) {
+    notify(error.message, true);
+  }
+});
+
+$("#style-preset").addEventListener("change", () => {
+  $("#style-custom-name").value = "";
+  const preset = state.styles[$("#style-preset").value];
+  if (!preset) return;
+  $("#style-palette").value = preset.palette.join(", ");
+  $("#style-grading").value = preset.color_grading;
+  $("#style-lighting").value = preset.lighting;
+  $("#style-texture").value = preset.texture;
+  $("#contrast").value = preset.contrast;
+  $("#intensity").value = preset.visual_intensity;
+  $("#grain").value = preset.grain || 0;
+  $("#brush").value = preset.brush_strength || 0;
+  $("#camera-motion").value = preset.camera_motion;
+  $("#transition").value = preset.transition;
+  for (const id of ["contrast", "intensity", "grain", "brush"]) {
+    $(`#${id}-value`).textContent = $(`#${id}`).value;
+  }
+});
+for (const id of ["contrast", "intensity", "grain", "brush", "motion-speed", "playback-speed", "shake", "dof"]) {
+  $(`#${id}`).addEventListener("input", (event) => {
+    $(`#${id}-value`).textContent = event.target.value;
+  });
+}
+$("#style-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  data.name = $("#style-custom-name").value.trim() || data.name;
+  data.palette = data.palette.split(",").map((color) => color.trim()).filter(Boolean);
+  for (const key of ["contrast", "visual_intensity", "grain", "brush_strength", "motion_speed", "playback_speed", "camera_shake", "depth_of_field"]) {
+    data[key] = Number(data[key]);
+  }
+  try { await mutate("/api/style", "POST", data); }
+  catch {}
+});
+$("#provider-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  try { await mutate("/api/providers", "POST", data); }
+  catch {}
+});
+
+$("#run-render").addEventListener("click", async () => {
+  const dryRun = $("#render-mode").value === "true";
+  $("#render-status").textContent = dryRun ? "Preparing a dry-run render plan…" : "Rendering with ffmpeg…";
+  setBusy(true);
+  try {
+    const result = await request("/api/export/render", {
+      method: "POST",
+      body: JSON.stringify({
+        dry_run: dryRun,
+        output_path: $("#output-path").value,
+        aspect_ratio: $("#export-aspect").value,
+        fps: Number($("#fps").value),
+        resolution: Number($("#resolution").value),
+        upscale: $("#upscale").value,
+      }),
+    });
+    await refresh();
+    $("#render-plan").textContent = JSON.stringify(result.plan || state.render_plan, null, 2);
+    $("#render-status").textContent = result.ok
+      ? (result.dry_run ? `Dry run ready · ffmpeg ${result.ffmpeg_found ? "available" : "not installed"}` : `Export finished · ${result.output_path}`)
+      : `${result.reason} · downloadable plan is ready`;
+    $("#render-message").textContent = result.ok
+      ? (result.dry_run ? "No media was rendered in dry-run mode." : result.stderr_tail || "Render completed.")
+      : `${result.fallback || "Resolve the listed media inputs first."}${result.missing_inputs?.length ? ` Missing: ${result.missing_inputs.join(", ")}` : ""}`;
+    if (result.ok && !result.dry_run) {
+      $("#render-preview").src = `/api/rendered-video?${Date.now()}`;
+      $("#render-preview").classList.remove("hidden");
+    } else {
+      $("#render-preview").classList.add("hidden");
+    }
+    notify(result.ok ? "Export operation completed" : "Render fell back to the downloadable plan", !result.ok && !result.dry_run);
+  } catch (error) {
+    $("#render-status").textContent = error.message;
+    notify(error.message, true);
+  } finally { setBusy(false); }
+});
+
+refresh().catch((error) => {
+  $("#project-title").textContent = "Studio unavailable";
+  notify(error.message, true);
+});

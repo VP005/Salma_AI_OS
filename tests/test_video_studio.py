@@ -1,4 +1,9 @@
 import json
+import base64
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 
 from modules.video_studio.assets import AssetsRegistry
 from modules.video_studio.cli import main
@@ -20,6 +25,8 @@ from modules.video_studio.providers import (
     MockVideoProvider,
 )
 from modules.video_studio.timeline import TimelineAssembler
+from modules.video_studio.web_server import StudioApplication, make_handler
+from modules.video_studio.style_engine import STYLE_PRESETS, style_spec
 
 
 def make_project() -> ProjectSpec:
@@ -36,12 +43,13 @@ def make_project() -> ProjectSpec:
         timeline=Timeline(audio_cues=[
             AudioCue(
                 cue_id="cue-1",
-                kind="music",
+                kind="dialogue",
                 asset_id=None,
                 start_sec=0,
                 duration_sec=5,
                 offset_sec=0.25,
                 gain_db=-6,
+                text="Hello from the harbor",
             )
         ]),
     )
@@ -145,7 +153,7 @@ def test_provider_modes_and_failed_provider_errors_are_recorded():
             GenerationRequest("p", "s", "prompt", "frames_to_video", 2)
         )
     except ValueError as exc:
-        assert "input frame" in str(exc)
+        assert "frame" in str(exc)
     else:
         raise AssertionError("frames_to_video without frames should fail")
 
@@ -158,7 +166,101 @@ def test_validation_and_export_plan():
     project.find_shot("shot-1").output_uri = "mock://video/clip.mp4"
     plan = TimelineAssembler(GenerationRouter(MockVideoProvider())).export_plan(project)
     assert (plan["width"], plan["height"], plan["fps"]) == (1080, 1920, 30)
-    assert plan["execution"] == "not_run"
+    assert plan["execution"].startswith("not_run")
+    assert plan["ffmpeg_argv"][0] == "ffmpeg"
+    assert plan["ffmpeg_argv"][-1] == "salma_video_output.mp4"
+    assert "./media/shot-1.mp4" in plan["unresolved_inputs"]
+    script = TimelineAssembler(GenerationRouter(MockVideoProvider())).export_script(project)
+    assert "ffmpeg" in script and "./media/shot-1.mp4" in script
+    assert "adelay=250:all=1" in plan["ffmpeg_command"]
+    assert "volume=-6.00dB" in plan["ffmpeg_command"]
+    assert plan["subtitle_cues"][0]["kind"] == "dialogue"
+    encoded_srt = script.split("printf '%s' ", 1)[1].split(" | base64", 1)[0]
+    decoded_srt = base64.b64decode(encoded_srt.strip("'")).decode()
+    assert "00:00:00,250 --> 00:00:05,250" in decoded_srt
+
+
+def test_style_presets_and_render_parameters_reach_provider(tmp_path):
+    assert len(STYLE_PRESETS) == 8
+    cyberpunk = style_spec(
+        "Cyberpunk Neon",
+        {"palette": ["#010203", "#aabbcc"], "motion_speed": 1.7},
+    )
+    assert cyberpunk.color_grading == "magenta cyan neon"
+    assert cyberpunk.palette == ["#010203", "#aabbcc"]
+    project = make_project()
+    project.style = cyberpunk
+    captured = []
+
+    class CaptureProvider:
+        def generate(self, request: GenerationRequest) -> GenerationResult:
+            captured.append(request)
+            return GenerationResult("mock://capture/shot.mp4", "capture")
+
+    TimelineAssembler(GenerationRouter(CaptureProvider())).build(project)
+    assert captured[0].parameters["camera_motion"] == "handheld"
+    assert captured[0].parameters["motion_speed"] == 1.7
+    assert captured[0].parameters["palette"] == ["#010203", "#aabbcc"]
+    app = StudioApplication(tmp_path / "custom-style.json")
+    app.update_style(
+        {
+            "name": "Harbor watercolor",
+            "palette": ["#113344", "#ccaa88"],
+            "color_grading": "blue-hour wash",
+            "brush_strength": 0.6,
+        }
+    )
+    assert app.project.style.name == "Harbor watercolor"
+    assert app.project.style.brush_strength == 0.6
+
+
+def test_scene_batch_build_resumes_only_selected_unlocked_shots():
+    project = make_project()
+    project.scenes.append(
+        Scene(
+            scene_id="scene-2",
+            title="Night",
+            shots=[Shot(shot_id="shot-2", prompt="City lights at night")],
+        )
+    )
+    project.rebuild_timeline_order()
+    assembler = TimelineAssembler(GenerationRouter(MockVideoProvider()))
+    first = assembler.build(project, scene_id="scene-1")
+    assert first["generated"] == ["shot-1"]
+    assert project.find_shot("shot-2").status == "draft"
+    resumed = assembler.build(project)
+    assert resumed["generated"] == ["shot-2"]
+    assert resumed["skipped"] == ["shot-1"]
+
+
+def test_regenerating_different_output_records_comparable_variant():
+    project = make_project()
+    outputs = iter(["mock://video/one.mp4", "mock://video/two.mp4"])
+
+    class VariationProvider:
+        def generate(self, request: GenerationRequest) -> GenerationResult:
+            return GenerationResult(next(outputs), "variation")
+
+    assembler = TimelineAssembler(GenerationRouter(VariationProvider()))
+    assembler.build(project)
+    shot = project.find_shot("shot-1")
+    shot.status = "needs_regen"
+    assembler.build(project)
+    assert shot.output_uri == "mock://video/two.mp4"
+    assert len(shot.variants) == 1
+    assert shot.variants[0]["output_uri"] == "mock://video/one.mp4"
+
+
+def test_render_falls_back_to_downloadable_plan_without_ffmpeg(monkeypatch):
+    project = make_project()
+    project.find_shot("shot-1").output_uri = "mock://video/clip.mp4"
+    monkeypatch.setattr("modules.video_studio.timeline.shutil.which", lambda _: None)
+    result = TimelineAssembler(GenerationRouter(MockVideoProvider())).render(
+        project, dry_run=False
+    )
+    assert result["ok"] is False
+    assert result["reason"] == "ffmpeg_not_found"
+    assert result["plan"]["ffmpeg_command"].startswith("ffmpeg ")
 
 
 def test_json_scenario_is_accepted():
@@ -178,3 +280,178 @@ def test_json_scenario_is_accepted():
         )
     )
     assert project.find_shot("sh").status == "draft"
+
+
+def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
+    project_path = tmp_path / "studio.json"
+    app = StudioApplication(project_path)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+
+    def call(path, method="GET", body=None, headers=None):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(
+            base + path,
+            data=data,
+            method=method,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urllib.request.urlopen(request) as response:
+            return response.status, response.read()
+
+    try:
+        status, html = call("/")
+        assert status == 200
+        assert b"Salma Video Studio" in html
+        assert call("/api/state")[0] == 200
+
+        _, created = call(
+            "/api/project",
+            "POST",
+            {
+                "source_type": "markdown",
+                "scenario": "# Harbor story\n\n## At dusk\n\n### Arrival\nA traveler reaches the harbor.",
+            },
+        )
+        state = json.loads(created)["state"]
+        shot_id = state["project"]["scenes"][0]["shots"][0]["shot_id"]
+        scene_id = state["project"]["scenes"][0]["scene_id"]
+        _, chapter = call(f"/api/scenes/{scene_id}/build", "POST", {})
+        assert json.loads(chapter)["build"]["skipped"] == [shot_id]
+        _, added = call(
+            "/api/assets",
+            "POST",
+            {"name": "Maya", "role": "character", "description": "Red coat"},
+        )
+        asset_id = json.loads(added)["asset"]["asset_id"]
+        _, versioned = call(
+            "/api/assets",
+            "POST",
+            {
+                "name": "Maya",
+                "role": "character",
+                "description": "Updated red coat reference",
+            },
+        )
+        assert json.loads(versioned)["asset"]["version"] == 2
+        image_bytes = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII="
+        )
+        _, uploaded = call(
+            "/api/assets",
+            "POST",
+            {
+                "name": "Harbor ref",
+                "role": "location",
+                "mime_type": "image/png",
+                "data_base64": base64.b64encode(image_bytes).decode(),
+            },
+        )
+        image_asset_id = json.loads(uploaded)["asset"]["asset_id"]
+        assert call(f"/api/assets/{image_asset_id}/image")[1] == image_bytes
+        call(
+            f"/api/shots/{shot_id}/patch",
+            "POST",
+            {"prompt": "Maya walks toward the harbor", "asset_refs": [asset_id]},
+        )
+        call(f"/api/shots/{shot_id}/extend", "POST", {"seconds": 2})
+        call(f"/api/shots/{shot_id}/regenerate", "POST", {})
+        call(f"/api/shots/{shot_id}/lock", "POST", {"locked": False})
+        _, added_audio = call(
+            "/api/audio",
+            "POST",
+            {
+                "kind": "music",
+                "text": "Distant piano",
+                "start_sec": 1.5,
+                "duration_sec": 12,
+                "gain_db": -8,
+            },
+        )
+        audio_id = json.loads(added_audio)["cue"]["cue_id"]
+        call(
+            f"/api/audio/{audio_id}/patch",
+            "POST",
+            {"offset_sec": 0.75, "gain_db": -9},
+        )
+        call("/api/export", "POST", {"aspect_ratio": "9:16", "fps": 30, "upscale": "2x"})
+        call("/api/export", "POST", {"resolution": 720, "output_path": str(tmp_path / "final.mp4")})
+        _, dry_run = call(
+            "/api/export/render",
+            "POST",
+            {
+                "dry_run": True,
+                "output_path": str(tmp_path / "final.mp4"),
+                "aspect_ratio": "9:16",
+                "fps": 30,
+                "resolution": 720,
+                "upscale": "2x",
+            },
+        )
+        render_result = json.loads(dry_run)
+        assert render_result["ok"] and render_result["dry_run"]
+        assert render_result["plan"]["render_width"] == 1440
+        rendered_file = tmp_path / "final.mp4"
+        rendered_file.write_bytes(b"0123456789")
+        status, media = call(
+            "/api/rendered-video",
+            headers={"Range": "bytes=2-5"},
+        )
+        assert status == 206 and media == b"2345"
+        shot_file = tmp_path / "shot-preview.mp4"
+        shot_file.write_bytes(b"preview bytes")
+        app.project.find_shot(shot_id).output_uri = str(shot_file)
+        status, preview = call(
+            f"/api/shots/{shot_id}/preview",
+            headers={"Range": "bytes=0-6"},
+        )
+        assert status == 206 and preview == b"preview"
+        _, styled = call(
+            "/api/style",
+            "POST",
+            {
+                "name": "Cyberpunk Neon",
+                "palette": ["#111111", "#ff00ff"],
+                "contrast": 1.3,
+                "motion_speed": 1.5,
+            },
+        )
+        assert json.loads(styled)["project"]["style"]["palette"] == ["#111111", "#ff00ff"]
+        _, providers = call("/api/providers", "POST", {"video": "wan"})
+        provider_state = json.loads(providers)
+        assert provider_state["project"]["provider_settings"]["video"] == "wan"
+        assert provider_state["provider_templates"]["wan"]["adapter_ready"] is False
+        failed_generation = json.loads(
+            call(f"/api/shots/{shot_id}/regenerate", "POST", {})[1]
+        )
+        assert failed_generation["shot"]["errors"][0]["type"] == "RuntimeError"
+
+        persisted = load_project(project_path)
+        saved_shot = persisted.find_shot(shot_id)
+        assert saved_shot.prompt == "Maya walks toward the harbor"
+        assert saved_shot.asset_refs == [asset_id]
+        assert saved_shot.mode == "extend"
+        assert saved_shot.duration_sec == 6
+        assert persisted.timeline.audio_cues[0].gain_db == -9
+        assert persisted.timeline.audio_cues[0].offset_sec == 0.75
+        assert persisted.timeline.aspect_ratio == "9:16"
+        assert persisted.timeline.fps == 30
+        assert persisted.export["resolution"] == 720
+        assert persisted.export["last_render"]["status"] == "dry_run"
+        assert persisted.style.name == "Cyberpunk Neon"
+        assert len(persisted.assets) == 3
+        assert call("/api/render-plan")[0] == 200
+        _, script = call("/api/render-plan/script")
+        assert b"ffmpeg" in script and b"Replace these placeholder paths" in script
+        try:
+            call(f"/api/assets/{asset_id}", "DELETE")
+        except urllib.error.HTTPError as error:
+            assert error.code == 409
+        else:
+            raise AssertionError("Referenced assets must not be deleted")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
