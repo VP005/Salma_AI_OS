@@ -409,75 +409,7 @@ class SalmaPortals2027(tk.Tk):
         tk.Button(btns, text="🚀 LAUNCH .PY", bg="#0ea5e9", fg="#07090f", font=("Segoe UI", 10, "bold"), relief="flat", padx=14, pady=7, command=lambda: run_selected(True)).pack(side="left", padx=4)
 
 
-    
-def _open_anime_fight_studio(root):
-    import tkinter as tk
-    from tkinter import messagebox
-    import webbrowser
-    from salma_anime_fight_studio_2027 import ROSTER, FIGHT_STYLES, build_anime_battle
-
-    win = tk.Toplevel(root)
-    win.title("Salma Anime Fight Studio (15-30s)")
-    win.geometry("680x440")
-    win.configure(bg="#090d16")
-
-    names = list(ROSTER.keys())
-    auto_var = tk.BooleanVar(value=True)
-    fa_var = tk.StringVar(value="Saitama")
-    fb_var = tk.StringVar(value="Goku")
-    ca_var = tk.StringVar(value="#facc15")
-    cb_var = tk.StringVar(value="#38bdf8")
-    style_var = tk.StringVar(value=FIGHT_STYLES[0])
-    dur_var = tk.IntVar(value=24)
-
-    grid = tk.Frame(win, bg="#090d16")
-    grid.pack(fill="x", padx=14, pady=12)
-
-    tk.Checkbutton(grid, text="وضع أوتوماتيكي كامل (Auto Roster & Colors)", variable=auto_var, bg="#090d16", fg="#38bdf8", selectcolor="#0f172a").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 8))
-
-    tk.Label(grid, text="الشخصية A:", bg="#090d16", fg="#e2e8f0").grid(row=1, column=0, sticky="w")
-    tk.OptionMenu(grid, fa_var, *names).grid(row=1, column=1, sticky="ew")
-    tk.Label(grid, text="لون A:", bg="#090d16", fg="#e2e8f0").grid(row=1, column=2, sticky="w")
-    tk.Entry(grid, textvariable=ca_var, width=12).grid(row=1, column=3, sticky="w")
-
-    tk.Label(grid, text="الشخصية B:", bg="#090d16", fg="#e2e8f0").grid(row=2, column=0, sticky="w")
-    tk.OptionMenu(grid, fb_var, *names).grid(row=2, column=1, sticky="ew")
-    tk.Label(grid, text="لون B:", bg="#090d16", fg="#e2e8f0").grid(row=2, column=2, sticky="w")
-    tk.Entry(grid, textvariable=cb_var, width=12).grid(row=2, column=3, sticky="w")
-
-    tk.Label(grid, text="أسلوب القتال:", bg="#090d16", fg="#e2e8f0").grid(row=3, column=0, sticky="w")
-    tk.OptionMenu(grid, style_var, *FIGHT_STYLES).grid(row=3, column=1, columnspan=2, sticky="ew")
-    tk.Spinbox(grid, from_=15, to=30, textvariable=dur_var, width=6).grid(row=3, column=3, sticky="w")
-
-    out = tk.Text(win, height=11, bg="#0f172a", fg="#cbd5e1", relief="flat")
-    out.pack(fill="both", expand=True, padx=14, pady=(4, 10))
-
-    last_html = {"path": ""}
-
-    def run_battle():
-        try:
-            is_auto = auto_var.get()
-            rep = build_anime_battle(
-                fighter_a=None if is_auto else fa_var.get(),
-                fighter_b=None if is_auto else fb_var.get(),
-                color_a=None if is_auto else (ca_var.get().strip() or None),
-                color_b=None if is_auto else (cb_var.get().strip() or None),
-                fight_style=None if is_auto else style_var.get(),
-                duration_sec=int(dur_var.get()),
-                auto_mode=is_auto,
-            )
-            last_html["path"] = rep["preview_html"]
-            out.delete("1.0", "end")
-            out.insert("end", f"Battle ID: {rep['battle_id']}\n{rep['fighter_a']} VS {rep['fighter_b']} ({rep['duration_sec']}s)\nDir: {rep['battle_dir']}\nHTML: {rep['preview_html']}")
-        except Exception as exc:
-            messagebox.showerror("Anime Studio Error", str(exc))
-
-    btns = tk.Frame(win, bg="#090d16")
-    btns.pack(fill="x", padx=14, pady=(0, 12))
-    tk.Button(btns, text="▶ GENERATE 15-30s FIGHT", bg="#2563eb", fg="#fff", relief="flat", command=run_battle).pack(side="left", padx=(0, 8))
-    tk.Button(btns, text="Open Preview", bg="#1e293b", fg="#e2e8f0", relief="flat", command=lambda: last_html["path"] and webbrowser.open(last_html["path"])).pack(side="left")
-
-def _open_markets_sim(self):
+    def _open_markets_sim(self):
         import tkinter as tk
         from tkinter import filedialog, messagebox
         try:
