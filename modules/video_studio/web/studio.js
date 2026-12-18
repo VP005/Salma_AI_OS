@@ -3,14 +3,27 @@ const sceneList = $("#scene-list");
 let state;
 let toastTimer;
 let partialSceneId = null;
+let renderPollTimer = null;
 
 async function request(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-  });
-  const data = response.status === 204 ? {} : await response.json();
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  let response;
+  try {
+    response = await fetch(path, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    });
+  } catch {
+    throw new Error("Cannot reach Salma Studio. Start it with `python -m modules.video_studio ui` and retry.");
+  }
+  let data;
+  try {
+    data = response.status === 204 ? {} : await response.json();
+  } catch {
+    throw new Error(`Studio returned an invalid response (${response.status}).`);
+  }
+  if (!response.ok) {
+    throw new Error(data.error || data.detail || `Request failed (${response.status})`);
+  }
   return data;
 }
 
@@ -49,6 +62,7 @@ async function mutate(path, method = "POST", body) {
 async function refresh() {
   state = await request("/api/state");
   render();
+  renderJob(state.render_jobs || []);
 }
 
 function esc(value) {
@@ -69,13 +83,104 @@ function render() {
   $("#export-aspect").value = project.timeline.aspect_ratio;
   $("#upscale").value = project.timeline.upscale || "";
   $("#resolution").value = String(project.export.resolution || 1080);
-  $("#output-path").value = project.export.output_path || "salma_video_output.mp4";
+  $("#output-path").value = project.export.output_path || "";
+  $("#render-profile").value = project.export.render_profile || "draft";
   renderAssets();
   renderScenes();
   renderAudio();
   renderTimeline();
   renderStyle();
   renderProviders();
+}
+
+function renderServiceBadges(health) {
+  const badge = (label, ready, detail = "", stateLabel = ready ? "READY" : "OFFLINE") =>
+    `<span class="service-badge ${ready ? "ready" : "offline"}" title="${esc(detail)}">${esc(label)} · ${esc(stateLabel)}</span>`;
+  const ollamaReady = health.ollama?.status === "online";
+  const ffmpegReady = health.ffmpeg?.status === "ready";
+  const comfyReady = health.comfyui?.status === "online";
+  const ttsReady = health.tts?.status === "ready";
+  $("#provider-badges").innerHTML = [
+    badge("MOCK", true, "Deterministic placeholder provider; does not create video files.", "DRY-RUN"),
+    badge("OLLAMA", ollamaReady, health.ollama?.model || health.ollama?.error || ""),
+    badge("COMFYUI", comfyReady, health.comfyui?.error || ""),
+    badge("FFMPEG", ffmpegReady, health.ffmpeg?.ffmpeg_path || "Install or configure FFmpeg."),
+    badge("TTS", ttsReady, health.tts?.error || health.tts?.status || ""),
+  ].join("");
+}
+
+function renderDevtoolsStatus(report) {
+  const entries = Object.entries(report.tools || {});
+  const available = entries.filter(([, item]) => item.available).length;
+  const unavailable = entries.filter(([, item]) => !item.available).map(([name]) => name);
+  $("#devtools-status").textContent =
+    `Developer tools: ${available}/${entries.length} available` +
+    (unavailable.length ? ` · requires local capability: ${unavailable.join(", ")}` : "");
+}
+
+async function refreshServiceStatus() {
+  const [health, tools] = await Promise.all([
+    request("/health"),
+    request("/api/devtools/status"),
+  ]);
+  renderServiceBadges(health);
+  renderDevtoolsStatus(tools);
+  return health;
+}
+
+function renderJob(jobs) {
+  const job = jobs[0];
+  const panel = $("#render-job-panel");
+  if (!job) {
+    panel.classList.add("hidden");
+    return;
+  }
+  panel.classList.remove("hidden");
+  $("#render-job-title").textContent = `Render ${job.payload?.profile || "job"} · ${job.status}`;
+  $("#render-job-message").textContent = job.error || job.message || "Queued";
+  $("#render-job-progress").value = Number(job.progress || 0);
+  $("#render-job-percent").textContent = `${Math.round(Number(job.progress || 0))}%`;
+  const active = ["queued", "running"].includes(job.status);
+  $("#cancel-render-job").classList.toggle("hidden", !active);
+  $("#retry-render-job").classList.toggle("hidden", !["failed", "cancelled"].includes(job.status));
+  $("#cancel-render-job").onclick = async () => {
+    try {
+      await request(`/api/render-jobs/${encodeURIComponent(job.job_id)}/cancel`, { method: "POST", body: "{}" });
+      notify("Cancellation requested");
+      await pollRenderJob(job.job_id);
+    } catch (error) { notify(error.message, true); }
+  };
+  $("#retry-render-job").onclick = async () => {
+    try {
+      await request(`/api/render-jobs/${encodeURIComponent(job.job_id)}/retry`, { method: "POST", body: "{}" });
+      notify("Render retry queued");
+      await pollRenderJob(job.job_id);
+    } catch (error) { notify(error.message, true); }
+  };
+  if (active) {
+    if (renderPollTimer) clearTimeout(renderPollTimer);
+    renderPollTimer = setTimeout(() => pollRenderJob(job.job_id), 1200);
+  } else if (renderPollTimer) {
+    clearTimeout(renderPollTimer);
+    renderPollTimer = null;
+  }
+}
+
+async function pollRenderJob(jobId) {
+  try {
+    const job = await request(`/api/render-jobs/${encodeURIComponent(jobId)}`);
+    renderJob([job]);
+    if (["completed", "failed", "cancelled"].includes(job.status)) {
+      await refresh();
+      if (job.status === "completed") {
+        notify(`Render complete · ${job.result?.output_path || "output saved"}`);
+      } else if (job.status === "failed") {
+        notify(job.error || "Render failed", true);
+      }
+    }
+  } catch (error) {
+    notify(error.message, true);
+  }
 }
 
 function renderAssets() {
@@ -233,14 +338,16 @@ function shotMarkup(shot, index, assets) {
       <div class="shot-actions">
         <button class="small-button" data-action="edit">Save edit</button>
         <button class="small-button regen" data-action="regenerate">↻ Regenerate</button>
+        <button class="small-button" data-action="variations"${shot.status === "locked" ? " disabled title=\"Unlock before generating variations\"" : ""}>Multi-seed ×3</button>
         <button class="small-button" data-action="extend">＋ Extend</button>
         <button class="small-button ${shot.status === "locked" ? "locked" : ""}" data-action="lock">${shot.status === "locked" ? "Unlock" : "Lock"}</button>
       </div>
       ${shot.variants?.length ? `<details class="shot-variants"><summary>Compare ${shot.variants.length} previous variant${shot.variants.length === 1 ? "" : "s"}</summary>
         <div class="variant-row"><b>Current</b><span>${esc(shot.prompt)}</span></div>
-        ${shot.variants.map((variant, variantIndex) => `<div class="variant-row"><b>v${variantIndex + 1}</b><span>${esc(variant.prompt)}<small>${esc(variant.status || "draft")} · ${esc(variant.mode || "text_to_video")} · ${variant.audio_cues?.length || 0} audio cues · ${variant.asset_refs?.length || 0} references</small></span><button data-restore-variant="${variantIndex}">Restore full state</button></div>`).join("")}</details>` : ""}
+        ${shot.variants.map((variant, variantIndex) => `<div class="variant-row"><b>v${variantIndex + 1}</b><span>${esc(variant.prompt)}<small>${esc(variant.status || "draft")} · ${esc(variant.mode || "text_to_video")} · ${variant.audio_cues?.length || 0} audio cues · ${variant.asset_refs?.length || 0} references · seed ${esc(variant.generation_params?.seed ?? "—")}</small>${variant.output_uri && !variant.output_uri.startsWith("mock://") ? `<video class="variant-preview" controls preload="none" src="/api/shots/${encodeURIComponent(shot.shot_id)}/variants/${variantIndex}/preview"></video>` : ""}</span><button data-restore-variant="${variantIndex}">Restore full state</button></div>`).join("")}</details>` : ""}
     </div>
     ${continuity.length ? `<div class="continuity-warning" role="alert"><strong>Continuity guard</strong><span>${continuity.map(esc).join(" · ")}</span></div>` : ""}
+    ${shot.warnings?.length ? `<div class="continuity-warning" role="status"><strong>Provider fallback</strong><span>${shot.warnings.map((warning) => esc(warning.message)).join(" · ")}</span></div>` : ""}
     ${shot.errors?.length ? `<div class="muted" role="alert">${shot.errors.map((e) => esc(e.message)).join(" · ")}</div>` : ""}
   </section>`;
 }
@@ -434,6 +541,12 @@ sceneList.addEventListener("click", async (event) => {
     } else if (action === "regenerate") {
       setBusy(true);
       await mutate(`/api/shots/${encodeURIComponent(shotId)}/regenerate`, "POST", {});
+    } else if (action === "variations") {
+      const count = Number(prompt("Generate how many seeded variations? (1–8)", "3"));
+      if (!Number.isInteger(count) || count < 1 || count > 8) return;
+      setBusy(true);
+      const result = await mutate(`/api/shots/${encodeURIComponent(shotId)}/variations`, "POST", { count });
+      notify(`${result.variations.filter((item) => item.ok).length}/${result.variations.length} variations generated`);
     } else if (action === "extend") {
       const seconds = Number(prompt("Extend this shot by how many seconds?", "2"));
       if (!Number.isFinite(seconds) || seconds <= 0) return;
@@ -558,13 +671,31 @@ $("#validate-button").addEventListener("click", async () => {
 $("#generate-all").addEventListener("click", async () => {
   setBusy(true);
   try {
-    const result = await mutate("/api/project/produce", "POST", {});
-    const buildSummary = `${result.build.generated.length} generated, ${result.build.failed.length} failed`;
-    const renderSummary = result.render.ok && !result.render.dry_run
-      ? `Final video ready: ${result.render.output_path}`
-      : `Render plan ready · ${result.render.reason || "media or FFmpeg required"}`;
-    notify(`${buildSummary} · ${renderSummary}`, result.build.failed.length > 0);
-  } catch {}
+    const build = await request("/api/project/build", { method: "POST", body: "{}" });
+    await refresh();
+    if (build.build.failed.length) {
+      throw new Error(`${build.build.failed.length} shot(s) failed generation. Review shot errors before rendering.`);
+    }
+    const profile = state.project.export.render_profile || "draft";
+    const validation = await request("/api/render/validate", {
+      method: "POST",
+      body: JSON.stringify({ profile }),
+    });
+    if (!validation.valid) {
+      throw new Error(`Generation finished, but rendering is not ready: ${validation.errors.join(" · ")}`);
+    }
+    const job = await request("/api/render-jobs", {
+      method: "POST",
+      body: JSON.stringify({
+        profile,
+        output_path: state.project.export.output_path || undefined,
+      }),
+    });
+    renderJob([job]);
+    notify(`${build.build.generated.length} shots prepared · render queued`);
+  } catch (error) {
+    notify(error.message, true);
+  }
   finally { setBusy(false); }
 });
 
@@ -628,7 +759,8 @@ $("#health-check").addEventListener("click", async () => {
   const target = $("#health-status");
   target.textContent = "Checking local services…";
   try {
-    const health = await request("/api/health");
+    const health = await refreshServiceStatus();
+    renderServiceBadges(health);
     const labels = {
       ollama: health.ollama.status === "online"
         ? `Ollama online · ${health.ollama.model}${health.ollama.model_available ? "" : " (model missing)"}`
@@ -636,7 +768,7 @@ $("#health-check").addEventListener("click", async () => {
       comfyui: health.comfyui.status === "online"
         ? `ComfyUI online${health.comfyui.workflow_configured ? "" : " · workflow not set"}${health.comfyui.input_mapping_configured ? "" : " · input mapping not set"}`
         : "ComfyUI offline",
-      ffmpeg: health.ffmpeg.status === "installed" ? "FFmpeg installed" : "FFmpeg missing",
+      ffmpeg: health.ffmpeg.status === "ready" ? "FFmpeg installed" : "FFmpeg missing",
       tts: health.tts.status === "ready" ? "TTS ready" : `TTS ${health.tts.status}`,
       music: health.music.status === "ready" ? "Music service ready" : `Music ${health.music.status}`,
     };
@@ -653,17 +785,52 @@ $("#health-check").addEventListener("click", async () => {
 
 $("#run-render").addEventListener("click", async () => {
   const dryRun = $("#render-mode").value === "true";
-  $("#render-status").textContent = dryRun ? "Preparing a dry-run render plan…" : "Rendering with ffmpeg…";
-  setBusy(true);
+  const profile = $("#render-profile").value;
+  $("#render-status").textContent = dryRun ? "Preparing a dry-run render plan…" : "Checking render inputs…";
   try {
+    await request("/api/export", {
+      method: "POST",
+      body: JSON.stringify({
+        aspect_ratio: $("#export-aspect").value,
+        fps: Number($("#fps").value),
+        resolution: profile === "final" ? 2160 : 1080,
+        upscale: $("#upscale").value,
+        output_path: $("#output-path").value,
+        render_profile: profile,
+      }),
+    });
+    if (!dryRun) {
+      const validation = await request("/api/render/validate", {
+        method: "POST",
+        body: JSON.stringify({ profile }),
+      });
+      if (!validation.valid) {
+        throw new Error(validation.errors.join(" · "));
+      }
+      const job = await request("/api/render-jobs", {
+        method: "POST",
+        body: JSON.stringify({
+          profile,
+          output_path: partialSceneId ? undefined : $("#output-path").value || undefined,
+          scene_id: partialSceneId,
+        }),
+      });
+      $("#render-status").textContent = `Queued render job ${job.job_id}`;
+      $("#export-dialog").close();
+      renderJob([job]);
+      notify(partialSceneId ? "Chapter render queued" : "Full film render queued");
+      partialSceneId = null;
+      return;
+    }
+    setBusy(true);
     const result = await request("/api/export/render", {
       method: "POST",
       body: JSON.stringify({
-        dry_run: dryRun,
+        dry_run: true,
         output_path: $("#output-path").value,
         aspect_ratio: $("#export-aspect").value,
         fps: Number($("#fps").value),
-        resolution: Number($("#resolution").value),
+        resolution: profile === "final" ? 2160 : 1080,
         upscale: $("#upscale").value,
         scene_id: partialSceneId,
       }),
@@ -686,10 +853,17 @@ $("#run-render").addEventListener("click", async () => {
   } catch (error) {
     $("#render-status").textContent = error.message;
     notify(error.message, true);
-  } finally { setBusy(false); }
+  } finally {
+    setBusy(false);
+    partialSceneId = null;
+  }
 });
 
 refresh().catch((error) => {
   $("#project-title").textContent = "Studio unavailable";
   notify(error.message, true);
+});
+refreshServiceStatus().catch((error) => {
+  $("#health-status").textContent = error.message;
+  $("#health-status").classList.add("health-warning");
 });

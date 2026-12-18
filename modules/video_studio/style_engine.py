@@ -4,6 +4,7 @@ from dataclasses import asdict
 from typing import Any
 
 from .models import ProjectSpec, Shot, StyleSpec
+from .motion import MotionEngine
 
 
 STYLE_PRESETS: dict[str, dict[str, Any]] = {
@@ -127,6 +128,7 @@ def style_parameters(project: ProjectSpec, shot: Shot) -> dict[str, Any]:
     parameters.pop("asset_refs", None)
     parameters["asset_refs"] = list(shot.asset_refs)
     parameters["input_frames"] = list(shot.input_frames)
+    parameters["motion_plan"] = MotionEngine().parameters(project, shot)
     if shot.start_frame:
         parameters["start_frame"] = shot.start_frame
     if shot.end_frame:

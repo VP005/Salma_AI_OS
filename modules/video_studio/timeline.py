@@ -9,10 +9,12 @@ import subprocess
 from typing import Any
 from urllib.parse import unquote, urlparse
 from datetime import datetime, timezone
+import random
 
 from .models import GENERATION_MODES, ProjectSpec, Shot
 from .providers import GenerationRequest, GenerationRouter
 from .style_engine import style_parameters
+from .workspace import generated_videos_path
 
 
 class TimelineAssembler:
@@ -137,11 +139,42 @@ class TimelineAssembler:
         )
         return shot
 
+    def generate_variations(
+        self, project: ProjectSpec, shot_id: str, count: int = 3
+    ) -> list[dict[str, Any]]:
+        if not 1 <= int(count) <= 8:
+            raise ValueError("Variation count must be between 1 and 8.")
+        shot = project.find_shot(shot_id)
+        if shot.status == "locked":
+            raise ValueError("Unlock the shot before generating variations.")
+        current_seed = shot.generation_params.get("seed")
+        seed_base = (
+            int(current_seed)
+            if isinstance(current_seed, int)
+            else random.Random(shot.shot_id).randrange(1, 2**30)
+        )
+        variations = []
+        for offset in range(int(count)):
+            seed = seed_base + offset
+            shot.generation_params["seed"] = seed
+            shot.batch_id = f"variations-{shot.shot_id}"
+            succeeded = self._generate(project, shot)
+            variations.append(
+                {
+                    "seed": seed,
+                    "ok": succeeded,
+                    "output_uri": shot.output_uri if succeeded else None,
+                    "error": shot.errors[-1] if shot.errors else None,
+                }
+            )
+        return variations
+
     def export_plan(
         self,
         project: ProjectSpec,
         scene_id: str | None = None,
         shot_ids: list[str] | None = None,
+        skip_text_only_audio: bool = False,
     ) -> dict[str, Any]:
         dimensions = {
             "16:9": (1920, 1080),
@@ -189,6 +222,8 @@ class TimelineAssembler:
             for asset in sorted(project.assets, key=lambda item: item.version)
         }
         for cue in project.timeline.audio_cues:
+            if skip_text_only_audio and not cue.asset_id:
+                continue
             uri = (
                 latest_assets[cue.asset_id].uri
                 if cue.asset_id in latest_assets
@@ -209,7 +244,12 @@ class TimelineAssembler:
 
         upscale_factor = {"2x": 2, "4x": 4}.get(project.timeline.upscale, 1)
         render_width, render_height = width * upscale_factor, height * upscale_factor
-        output_path = str(project.export.get("output_path", "salma_video_output.mp4"))
+        output_path = str(
+            project.export.get(
+                "output_path",
+                generated_videos_path() / f"{project.project_id}-draft.mp4",
+            )
+        )
         subtitle_cues = [
             cue
             for cue in project.timeline.audio_cues
@@ -400,6 +440,7 @@ class TimelineAssembler:
                     "fps": project.timeline.fps,
                     "width": int(width * scale),
                     "height": int(height * scale),
+                    "aspect_ratio": project.timeline.aspect_ratio,
                     "upscale": project.timeline.upscale,
                 }
             )
@@ -458,6 +499,20 @@ class TimelineAssembler:
             shot.output_uri = result.output_uri
             shot.status = "locked"
             shot.errors.clear()
+            shot.warnings = (
+                [
+                    {
+                        "type": "provider_fallback",
+                        "message": (
+                            "Primary provider failed; generated a real clip from the "
+                            "reference image with the local FFmpeg motion adapter. "
+                            + str(result.metadata.get("fallback_reason", ""))
+                        ).strip(),
+                    }
+                ]
+                if result.metadata.get("fallback_used") == "true"
+                else []
+            )
             shot.last_provider = result.provider
             job_id = result.metadata.get("job_id")
             if job_id:

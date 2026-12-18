@@ -9,11 +9,12 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode, urljoin, urlparse
 from urllib.request import Request, urlopen
 
 from .models import ProjectSpec
 from .providers import GenerationRequest, GenerationResult
+from .workspace import workspace_root
 
 
 class LocalServiceError(RuntimeError):
@@ -57,7 +58,7 @@ class OllamaDirector:
         timeout: int = 300,
     ) -> None:
         self.base_url = (base_url or os.environ.get(
-            "SALMA_OLLAMA_URL", "http://127.0.0.1:11434"
+            "SALMA_OLLAMA_URL", "http://localhost:11434"
         )).rstrip("/")
         self.model = model or os.environ.get("SALMA_OLLAMA_MODEL", "llama3")
         self.timeout = timeout
@@ -89,17 +90,24 @@ class OllamaDirector:
         idea: str,
         image_base64: str | None = None,
         title: str | None = None,
+        target_minutes: int = 18,
     ) -> ProjectSpec:
         if not idea.strip():
             raise ValueError("A film idea or image description is required.")
         prompt = (
             "You are a film screenwriter and cinematographer. Create a complete "
-            "short-film storyboard as strict JSON only, with keys title and scenes. "
-            "Each scene has title, description, shots. Each shot has prompt, "
-            "duration_sec, mode, and generation_params. Write 2-4 scenes and 2-3 "
-            "shots per scene. Every shot prompt must describe subject, action, "
-            "camera motion/framing, lighting, mood and visual style. Use valid "
-            "generation modes: text_to_video or frames_to_video. Do not use markdown. "
+            "narrative film storyboard as strict JSON only, with keys title, scenes, "
+            "audio_cues. Create an Arabic-first or bilingual Arabic/English story "
+            f"targeting about {target_minutes} minutes total. Use chapters/scenes and "
+            "enough distinct 4-10 second shots to approach the requested runtime; "
+            "avoid padding and preserve narrative pacing. Each scene has title, "
+            "description, shots. Each shot has prompt, duration_sec, mode, "
+            "generation_params, and optional dialogue. Each shot prompt must describe "
+            "identity/wardrobe from reference assets when provided, action, "
+            "camera/framing, lighting, mood, style, and continuity. Include spoken "
+            "Arabic dialogue or voiceover in audio_cues where useful, with kind, "
+            "text, start_sec, duration_sec, gain_db, and the shot_id when known. "
+            "Use text_to_video or frames_to_video. Do not use markdown. "
             f"Project title preference: {title or 'infer from the idea'}.\n\n"
             f"Film idea / visual direction:\n{idea}"
         )
@@ -136,8 +144,14 @@ class OllamaDirector:
             raise LocalServiceError(
                 f"Ollama did not return valid JSON: {exc}"
             ) from exc
-        project = ProjectSpec.from_dict(
-            {
+        scene_data = data.get("scenes", [])
+        if not isinstance(scene_data, list) or any(
+            not isinstance(scene, dict) for scene in scene_data
+        ):
+            raise LocalServiceError("Ollama scenes must be a JSON array.")
+        if not isinstance(data.get("audio_cues", []), list):
+            raise LocalServiceError("Ollama audio_cues must be a JSON array.")
+        project_data: dict[str, Any] = {
                 "project_id": f"ollama_{uuid.uuid4().hex[:12]}",
                 "title": title or data.get("title") or "Ollama Film",
                 "scenes": [
@@ -156,6 +170,9 @@ class OllamaDirector:
                                 "generation_params": shot.get(
                                     "generation_params", {}
                                 ),
+                                "required_asset_refs": shot.get(
+                                    "required_asset_refs", []
+                                ),
                             }
                             for shot_index, shot in enumerate(
                                 scene.get("shots", []), start=1
@@ -164,8 +181,84 @@ class OllamaDirector:
                     }
                     for index, scene in enumerate(data.get("scenes", []), start=1)
                 ],
+                "timeline": {"audio_cues": []},
+                "export": {"target_minutes": target_minutes},
             }
-        )
+        duration_cursor = 0.0
+        shot_dialogue: dict[str, str] = {}
+        for scene_index, raw_scene in enumerate(scene_data):
+            raw_shots = raw_scene.get("shots", [])
+            if not isinstance(raw_shots, list) or any(
+                not isinstance(shot, dict) for shot in raw_shots
+            ):
+                raise LocalServiceError("Every Ollama scene must contain a shots array.")
+            if scene_index >= len(project_data["scenes"]):
+                continue
+            for shot_index, raw_shot in enumerate(raw_shots):
+                if shot_index >= len(project_data["scenes"][scene_index]["shots"]):
+                    continue
+                dialogue = raw_shot.get("dialogue")
+                if isinstance(dialogue, str) and dialogue.strip():
+                    normalized_id = project_data["scenes"][scene_index]["shots"][shot_index]["shot_id"]
+                    shot_dialogue[normalized_id] = dialogue.strip()
+        shots_by_id = {
+            shot["shot_id"]: shot
+            for scene in project_data["scenes"]
+            for shot in scene["shots"]
+        }
+        audio_cues = []
+        for scene in project_data["scenes"]:
+            for shot in scene["shots"]:
+                dialogue = shot_dialogue.get(shot["shot_id"])
+                if dialogue:
+                    audio_cues.append(
+                        {
+                            "cue_id": f"dialogue_{uuid.uuid4().hex[:10]}",
+                            "kind": "dialogue",
+                            "asset_id": None,
+                            "shot_id": shot["shot_id"],
+                            "start_sec": duration_cursor,
+                            "duration_sec": shot["duration_sec"],
+                            "offset_sec": 0.0,
+                            "gain_db": 0.0,
+                            "text": dialogue.strip(),
+                        }
+                    )
+                duration_cursor += float(shot["duration_sec"])
+        for cue_index, cue in enumerate(data.get("audio_cues", [])):
+            if not isinstance(cue, dict):
+                raise LocalServiceError("Ollama audio cue entries must be objects.")
+            if not isinstance(cue.get("text"), str):
+                continue
+            shot_id = cue.get("shot_id")
+            start_sec = cue.get("start_sec")
+            if not isinstance(start_sec, (int, float)):
+                if shot_id in shots_by_id:
+                    start_sec = next(
+                        (
+                            item["start_sec"]
+                            for item in audio_cues
+                            if item.get("shot_id") == shot_id
+                        ),
+                        0,
+                    )
+                else:
+                    start_sec = 0
+            audio_cues.append(
+                {
+                    "cue_id": str(cue.get("cue_id") or f"ollama_audio_{cue_index}_{uuid.uuid4().hex[:6]}"),
+                    "kind": cue.get("kind", "voiceover"),
+                    "asset_id": cue.get("asset_id"),
+                    "shot_id": shot_id,
+                    "start_sec": float(start_sec),
+                    "duration_sec": cue.get("duration_sec"),
+                    "offset_sec": float(cue.get("offset_sec", 0)),
+                    "gain_db": float(cue.get("gain_db", 0)),
+                    "text": cue["text"].strip(),
+                }
+            )
+        project_data["timeline"]["audio_cues"] = audio_cues
+        project = ProjectSpec.from_dict(project_data)
         if not project.all_shots():
             raise LocalServiceError("Ollama returned no usable storyboard shots.")
         errors = project.validate()
@@ -174,6 +267,48 @@ class OllamaDirector:
                 "Ollama storyboard failed project validation: " + "; ".join(errors)
             )
         return project
+
+    def generate_shot_variations(
+        self, shot_prompt: str, count: int = 3
+    ) -> list[str]:
+        if not shot_prompt.strip():
+            raise ValueError("Shot prompt must not be empty.")
+        if not 2 <= count <= 8:
+            raise ValueError("Variation count must be between 2 and 8.")
+        prompt = (
+            "Return strict JSON only as {\"variations\":[...]} with exactly "
+            f"{count} distinct cinematic alternatives. Preserve character identity, "
+            "wardrobe, location and story facts; vary camera blocking, movement, "
+            "lighting and composition. Write prompts in the same language as the input.\n\n"
+            f"Shot:\n{shot_prompt}"
+        )
+        try:
+            response = _json_request(
+                f"{self.base_url}/api/generate",
+                {
+                    "model": self.model,
+                    "prompt": prompt,
+                    "format": "json",
+                    "stream": False,
+                },
+                timeout=self.timeout,
+            )
+        except LocalServiceError as exc:
+            raise LocalServiceError(f"Ollama variation generation failed: {exc}") from exc
+        try:
+            data = json.loads(response["response"])
+            variations = data["variations"]
+        except (KeyError, TypeError, json.JSONDecodeError) as exc:
+            raise LocalServiceError("Ollama returned invalid variation JSON.") from exc
+        if (
+            not isinstance(variations, list)
+            or len(variations) != count
+            or any(not isinstance(item, str) or not item.strip() for item in variations)
+        ):
+            raise LocalServiceError(
+                f"Ollama must return exactly {count} non-empty prompt variations."
+            )
+        return [item.strip() for item in variations]
 
 
 class ComfyUIVideoProvider:
@@ -203,7 +338,7 @@ class ComfyUIVideoProvider:
             output_dir
             or os.environ.get(
                 "SALMA_VIDEO_MEDIA_DIR",
-                Path.home() / ".local" / "share" / "salma-video-studio" / "media",
+                workspace_root() / "media",
             )
         )
         self.poll_timeout = float(
@@ -516,7 +651,7 @@ class LocalAudioGenerator:
             output_dir
             or os.environ.get(
                 "SALMA_VIDEO_MEDIA_DIR",
-                Path.home() / ".local" / "share" / "salma-video-studio" / "media",
+                workspace_root() / "media",
             )
         )
         self.timeout = timeout

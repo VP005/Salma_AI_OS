@@ -7,7 +7,6 @@ import mimetypes
 import os
 import threading
 import webbrowser
-import shutil
 from http import HTTPStatus
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,26 +16,35 @@ from urllib.parse import unquote, urlparse
 
 from .assets import AssetsRegistry
 from .capabilities import capability_profiles
+from .core.asset_library import AssetLibrary
+from .core.kernel import StudioKernel
 from .director import DirectorAgent
 from .models import AssetRef, AudioCue, ProjectSpec, StyleSpec, Timeline, new_id
 from .project_io import load_project, save_project
 from .providers import (
     DryRunVideoProvider,
     GenerationRouter,
+    FallbackVideoProvider,
     HTTPVideoProvider,
     MockVideoProvider,
     PerShotProviderRouter,
     UnavailableVideoProvider,
 )
 from .continuity import ContinuityGuard
+from .devtools import capability_report
+from .graph import SceneGraph
 from .local_adapters import (
     ComfyUIVideoProvider,
     LocalAudioGenerator,
     LocalServiceError,
-    OllamaDirector,
 )
+from .render_engine import RenderCancelled, RenderError
+from .schemas import project_from_document, project_to_document, validate_project_document
+from .services.providers.optional import optional_component_status
 from .style_engine import STYLE_PRESETS, style_spec
 from .timeline import TimelineAssembler, shot_variant_tree, snapshot_shot_variant
+from .workers import RenderQueue
+from .workspace import default_project_path
 
 WEB_ROOT = Path(__file__).with_name("web")
 PROVIDER_TEMPLATES = {
@@ -107,10 +115,32 @@ class StudioApplication:
         self.project.provider_settings.setdefault("image", "mock")
         self.project.provider_settings.setdefault("audio", "mock")
         self.assembler = TimelineAssembler(GenerationRouter(MockVideoProvider()))
-        self._configure_video_provider()
         self.director = DirectorAgent()
-        self.ollama_director = OllamaDirector()
+        self.kernel = StudioKernel(project_path=self.project_path)
+        self.ollama_provider = self.kernel.ollama
+        self.ollama_director = self.ollama_provider.director
         self.audio_generator = LocalAudioGenerator()
+        self.render_engine = self.kernel.render_engine
+        self.provider_registry = self.kernel.providers
+        self._ensure_export_defaults()
+        self._save()
+        self.render_queue = RenderQueue(
+            self.project_path.with_name(
+                self.project_path.stem + "_render_jobs.sqlite3"
+            ),
+            self._run_render_job,
+        )
+        self._configure_video_provider()
+
+    def _ensure_export_defaults(self) -> None:
+        self.project.export.setdefault("render_profile", "draft")
+        self.project.export.setdefault(
+            "output_path",
+            str(
+                self.render_engine.output_dir
+                / f"{self.project.project_id}-draft.mp4"
+            ),
+        )
 
     def state(self) -> dict[str, Any]:
         with self.lock:
@@ -136,7 +166,143 @@ class StudioApplication:
                     self.provider_status(),
                     self.project.provider_settings,
                 ),
+                "render_engine": self.render_engine.health(),
+                "render_jobs": self.render_queue.list(),
             }
+
+    def production_spec(self) -> dict[str, Any]:
+        with self.lock:
+            return project_to_document(self.project).to_dict()
+
+    def import_production_spec(self, data: dict[str, Any]) -> dict[str, Any]:
+        errors = validate_project_document(data)
+        if errors:
+            raise ValueError("; ".join(errors))
+        project = project_from_document(data)
+        with self.lock:
+            self.project = project
+            self._ensure_export_defaults()
+            self._configure_video_provider()
+            self._save()
+            return self.state()
+
+    def import_workspace_assets(self, manifest_path: str | None = None) -> dict[str, Any]:
+        configured = (
+            manifest_path
+            or os.environ.get("SALMA_ASSET_MANIFEST")
+            or (
+                str(self.kernel.workspace.asset_manifest)
+                if self.kernel.workspace.asset_manifest
+                else None
+            )
+        )
+        if not configured:
+            raise ValueError(
+                "Workspace asset manifest is not configured. Set "
+                "SALMA_ASSET_MANIFEST or workspace_env.json asset_manifest."
+            )
+        with self.lock:
+            result = AssetLibrary(configured).import_into_project(self.project)
+            self._save()
+            return {**result, "state": self.state()}
+
+    def validate_render(self, data: dict[str, Any] | None = None) -> dict[str, Any]:
+        data = data or {}
+        profile = str(data.get("profile", self.project.export.get("render_profile", "draft")))
+        return self.render_engine.validate_project(self.project, profile)
+
+    def enqueue_render(self, data: dict[str, Any]) -> dict[str, Any]:
+        with self.lock:
+            profile = str(data.get("profile", "draft"))
+            project_snapshot = self.project.to_dict()
+            scene_id = data.get("scene_id")
+            if scene_id:
+                scene = next(
+                    (item for item in self.project.scenes if item.scene_id == scene_id),
+                    None,
+                )
+                if scene is None:
+                    raise KeyError(f"Scene not found: {scene_id}")
+                shot_ids = {shot.shot_id for shot in scene.shots}
+                if not shot_ids:
+                    raise ValueError(f"Scene has no shots: {scene_id}")
+                project_snapshot["scenes"] = [
+                    item
+                    for item in project_snapshot["scenes"]
+                    if item["scene_id"] == scene_id
+                ]
+                project_snapshot["timeline"]["shot_order"] = [
+                    shot_id
+                    for shot_id in self.project.timeline.shot_order
+                    if shot_id in shot_ids
+                ]
+                project_snapshot["timeline"]["audio_cues"] = [
+                    cue
+                    for cue in project_snapshot["timeline"]["audio_cues"]
+                    if not cue.get("shot_id") or cue["shot_id"] in shot_ids
+                ]
+            render_project = ProjectSpec.from_dict(project_snapshot)
+            validation = self.render_engine.validate_project(render_project, profile)
+            if not validation["valid"]:
+                raise ValueError("; ".join(validation["errors"]))
+            resolution, fps = {"draft": (1080, 24), "final": (2160, 24)}[profile]
+            scene_suffix = (
+                "-" + "".join(char if char.isalnum() or char in "-_" else "_" for char in str(scene_id))
+                if scene_id
+                else ""
+            )
+            output_path = str(
+                data.get("output_path")
+                or (
+                    self.render_engine.output_dir
+                    / f"{self.project.project_id}{scene_suffix}-{profile}.mp4"
+                )
+            )
+            self.project.export["render_profile"] = profile
+            self.project.export["resolution"] = resolution
+            self.project.export["output_path"] = output_path
+            self.project.timeline.fps = fps
+            self._save()
+            return self.render_queue.enqueue(
+                {
+                    "project": render_project.to_dict(),
+                    "profile": profile,
+                    "output_path": output_path,
+                    "chunk_size": int(data.get("chunk_size", 4)),
+                    "scene_id": scene_id,
+                }
+            )
+
+    def _run_render_job(
+        self,
+        payload: dict[str, Any],
+        progress: Any,
+        cancelled: Any,
+    ) -> dict[str, Any]:
+        project = ProjectSpec.from_dict(payload["project"])
+        try:
+            result = self.render_engine.render_project(
+                project,
+                output_path=payload["output_path"],
+                profile=payload["profile"],
+                progress=progress,
+                cancelled=cancelled,
+                chunk_size=payload.get("chunk_size", 4),
+            )
+        except RenderCancelled:
+            raise
+        except RenderError:
+            raise
+        with self.lock:
+            if self.project.project_id == project.project_id:
+                self.project.export["last_render"] = {
+                    "status": "complete",
+                    "profile": payload["profile"],
+                    "output_path": result["output_path"],
+                    "job_completed": True,
+                }
+                self._save()
+        return result
 
     def create_project(self, data: dict[str, Any]) -> dict[str, Any]:
         scenario = data.get("scenario", "")
@@ -189,6 +355,7 @@ class StudioApplication:
                     scenario,
                     image_base64=image_base64,
                     title=title,
+                    target_minutes=int(data.get("target_minutes", 18)),
                 )
                 if image_base64:
                     uri = self._save_image(
@@ -231,6 +398,7 @@ class StudioApplication:
                 raise ValueError("Scenario must contain at least one shot.")
             project.provider_settings = dict(self.project.provider_settings)
             self.project = project
+            self._ensure_export_defaults()
             self._configure_video_provider()
             report = self.assembler.build(self.project)
             self._save()
@@ -240,16 +408,39 @@ class StudioApplication:
         ollama = self.ollama_director.health()
         comfy = ComfyUIVideoProvider().health()
         audio = self.audio_generator.health()
-        ffmpeg_path = shutil.which("ffmpeg")
-        return {
+        ffmpeg = self.render_engine.health()
+        services = {
             "ollama": ollama,
             "comfyui": comfy,
-            "ffmpeg": {
-                "status": "installed" if ffmpeg_path else "not_installed",
-                "path": ffmpeg_path,
-            },
+            "ffmpeg": ffmpeg,
             "tts": audio["tts"],
             "music": audio["music"],
+        }
+        services["status"] = (
+            "ready"
+            if ollama["status"] == "online"
+            and comfy["status"] == "online"
+            and ffmpeg["status"] == "ready"
+            else "degraded"
+        )
+        services["error_code"] = (
+            "HEALTH_OK" if services["status"] == "ready" else "LOCAL_SERVICES_MISSING"
+        )
+        return services
+
+    def providers_status(self) -> dict[str, Any]:
+        registered = self.provider_registry.status()
+        current = self.provider_status()
+        for key, status in current.items():
+            if key in registered:
+                registered[key].update(status)
+        active = self.project.provider_settings.get("video", "mock")
+        return {
+            "active_provider": active,
+            "providers": registered,
+            "ollama": self.ollama_provider.health(),
+            "health": self.health_check(),
+            "optional_components": optional_component_status(),
         }
 
     def generate_audio(self, cue_id: str) -> dict[str, Any]:
@@ -295,7 +486,11 @@ class StudioApplication:
             build = self.assembler.build(self.project)
             self._save()
             output_path = str(
-                self.project.export.get("output_path", "salma_video_output.mp4")
+                self.project.export.get(
+                    "output_path",
+                    self.render_engine.output_dir
+                    / f"{self.project.project_id}-draft.mp4",
+                )
             )
             render = self.assembler.render(
                 self.project,
@@ -418,7 +613,7 @@ class StudioApplication:
 
     def update_provider_settings(self, data: dict[str, Any]) -> dict[str, Any]:
         allowed_by_kind = {
-            "video": {"mock", "dry_run", "kling", "wan", "veo", "local", "comfyui"},
+            "video": {"mock", "dry_run", "kling", "wan", "veo", "local", "comfyui", "ffmpeg_image_motion"},
             "image": {"mock", "dry_run", "kling", "wan", "local"},
             "audio": {"mock", "dry_run", "audio_local", "local"},
         }
@@ -458,6 +653,7 @@ class StudioApplication:
                     "veo",
                     "local",
                     "comfyui",
+                    "ffmpeg_image_motion",
                 }
                 unknown_providers = set(routing.values()) - valid_providers
                 if unknown_providers:
@@ -482,6 +678,22 @@ class StudioApplication:
                 "label": "Dry run",
                 "active": self.project.provider_settings.get("video") == "dry_run",
                 "ready": True,
+            },
+            "ffmpeg_image_motion": {
+                "label": "FFmpeg reference-image motion",
+                "active": self.project.provider_settings.get("video") == "ffmpeg_image_motion",
+                "credential_present": False,
+                "endpoint_present": False,
+                "adapter_ready": self.render_engine.health()["status"] == "ready",
+                "generates_mp4": self.render_engine.health()["status"] == "ready",
+                "capabilities": {
+                    "text_to_video": False,
+                    "frames_to_video": True,
+                    "references_to_video": True,
+                    "video_to_video": False,
+                    "extend": False,
+                    "method": "Ken Burns motion from user-provided stills; not AI video synthesis",
+                },
             },
         }
         for key, template in PROVIDER_TEMPLATES.items():
@@ -509,6 +721,8 @@ class StudioApplication:
                 "credential_present": bool(os.environ.get(template["credential_env"])),
                 "endpoint_present": bool(os.environ.get(endpoint_env)),
                 "adapter_ready": bool(os.environ.get(endpoint_env)),
+                "fallback_provider": "ffmpeg_image_motion",
+                "fallback_available": self.render_engine.health()["status"] == "ready",
             }
         return result
 
@@ -526,7 +740,14 @@ class StudioApplication:
                 upscale=data.get("upscale", current.upscale) or None,
             )
             self.project.export["resolution"] = resolution
-            output_path = str(data.get("output_path", "salma_video_output.mp4"))
+            output_path = str(
+                data.get("output_path")
+                or self.project.export.get("output_path")
+                or (
+                    self.render_engine.output_dir
+                    / f"{self.project.project_id}-draft.mp4"
+                )
+            )
             self.project.export["output_path"] = output_path
             self.project.export["subtitle_path"] = str(
                 Path(output_path).with_suffix(".srt")
@@ -675,6 +896,7 @@ class StudioApplication:
                 "source_video",
                 "generation_params",
                 "output_uri",
+                "warnings",
                 "job_id",
                 "batch_id",
                 "last_provider",
@@ -698,6 +920,20 @@ class StudioApplication:
             report = self.assembler.build(self.project)
             self._save()
             return {"shot": shot.__dict__, "build": report, "state": self.state()}
+
+    def generate_shot_variations(
+        self, shot_id: str, count: int = 3
+    ) -> dict[str, Any]:
+        with self.lock:
+            variations = self.assembler.generate_variations(
+                self.project, shot_id, count
+            )
+            self._save()
+            return {
+                "shot_id": shot_id,
+                "variations": variations,
+                "state": self.state(),
+            }
 
     def add_audio(self, data: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
@@ -796,6 +1032,7 @@ class StudioApplication:
         provider_map = {
             "mock": MockVideoProvider(),
             "dry_run": DryRunVideoProvider(),
+            "ffmpeg_image_motion": self.provider_registry.get("ffmpeg_image_motion"),
         }
         for key, template in PROVIDER_TEMPLATES.items():
             if key == "audio_local":
@@ -804,23 +1041,31 @@ class StudioApplication:
                 provider_map[key] = ComfyUIVideoProvider(
                     on_job_submitted=self._on_comfy_job_submitted
                 )
-                continue
-            endpoint_env = template["endpoint_env"]
-            if os.environ.get(endpoint_env, "").strip():
-                provider_map[key] = HTTPVideoProvider(
-                    template["label"],
-                    endpoint_env,
-                    template["api_key_env"],
-                )
             else:
-                provider_map[key] = UnavailableVideoProvider(
-                    template["label"], template["credential_env"]
+                endpoint_env = template["endpoint_env"]
+                if os.environ.get(endpoint_env, "").strip():
+                    provider_map[key] = HTTPVideoProvider(
+                        template["label"],
+                        endpoint_env,
+                        template["api_key_env"],
+                    )
+                else:
+                    provider_map[key] = UnavailableVideoProvider(
+                        template["label"], template["credential_env"]
+                    )
+            if key in {"comfyui", "kling", "wan", "veo", "local"}:
+                provider_map[key] = FallbackVideoProvider(
+                    provider_map[key],
+                    self.provider_registry.get("ffmpeg_image_motion"),
                 )
 
         if selected in provider_map:
             default_provider = provider_map[selected]
         else:
-            default_provider = MockVideoProvider()
+            default_provider = UnavailableVideoProvider(
+                f"Unknown video provider '{selected}'",
+                "provider_settings.video",
+            )
 
         routing = self.project.provider_settings.get("routing")
         if isinstance(routing, dict) and routing:
@@ -925,11 +1170,53 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
-            if path == "/api/health":
+            if path in {"/health", "/api/health"}:
                 self._json(HTTPStatus.OK, app.health_check())
+                return
+            if path == "/api/providers/status":
+                self._json(HTTPStatus.OK, app.providers_status())
+                return
+            if path == "/api/devtools/status":
+                self._json(HTTPStatus.OK, capability_report())
                 return
             if path == "/api/state":
                 self._json(HTTPStatus.OK, app.state())
+                return
+            if path == "/api/project/graph":
+                graph = SceneGraph.from_project(app.project)
+                self._json(
+                    HTTPStatus.OK,
+                    {"graph": graph.to_dict(), "errors": graph.validate()},
+                )
+                return
+            if path == "/api/project/spec":
+                try:
+                    self._json(HTTPStatus.OK, app.production_spec())
+                except ValueError as exc:
+                    self._json(
+                        HTTPStatus.UNPROCESSABLE_ENTITY,
+                        {"error_code": "PROJECT_SCHEMA_INVALID", "error": str(exc)},
+                    )
+                return
+            if path == "/api/render/validate":
+                result = app.validate_render()
+                self._json(
+                    HTTPStatus.OK if result["valid"] else HTTPStatus.UNPROCESSABLE_ENTITY,
+                    {
+                        **result,
+                        "error_code": "RENDER_READY" if result["valid"] else "RENDER_NOT_READY",
+                    },
+                )
+                return
+            if path == "/api/render-jobs":
+                self._json(HTTPStatus.OK, {"jobs": app.render_queue.list()})
+                return
+            if path.startswith("/api/render-jobs/"):
+                job_id = unquote(path[len("/api/render-jobs/") :].strip("/"))
+                try:
+                    self._json(HTTPStatus.OK, app.render_queue.get(job_id))
+                except KeyError as exc:
+                    self._json(HTTPStatus.NOT_FOUND, {"error_code": "JOB_NOT_FOUND", "error": str(exc)})
                 return
             if path == "/api/validate":
                 errors = app.project.validate()
@@ -1011,6 +1298,32 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 self.end_headers()
                 self.wfile.write(payload)
                 return
+            if path.startswith("/api/shots/") and "/variants/" in path and path.endswith("/preview"):
+                shot_part, variant_part = path[len("/api/shots/") : -len("/preview")].split("/variants/", 1)
+                try:
+                    shot = app.project.find_shot(unquote(shot_part))
+                    variant = shot.variants[int(variant_part)]
+                except (KeyError, IndexError, ValueError):
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "Shot variant not found."})
+                    return
+                uri = variant.get("output_uri")
+                if not uri or uri.startswith("mock://"):
+                    self._json(
+                        HTTPStatus.NOT_FOUND,
+                        {"error": "Mock output has no playable video file."},
+                    )
+                    return
+                if uri.startswith(("http://", "https://")):
+                    self.send_response(HTTPStatus.FOUND)
+                    self.send_header("Location", uri)
+                    self.end_headers()
+                    return
+                media_path = Path(unquote(urlparse(uri).path) if uri.startswith("file://") else uri)
+                if not media_path.is_file():
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "Shot variant video file not found."})
+                    return
+                self._video_file(media_path)
+                return
             if path.startswith("/api/shots/") and path.endswith("/preview"):
                 shot_id = unquote(
                     path[len("/api/shots/") : -len("/preview")].strip("/")
@@ -1039,7 +1352,11 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 return
             if path == "/api/rendered-video":
                 output_path = Path(
-                    app.project.export.get("output_path", "salma_video_output.mp4")
+                    app.project.export.get(
+                        "output_path",
+                        app.render_engine.output_dir
+                        / f"{app.project.project_id}-draft.mp4",
+                    )
                 )
                 if not output_path.is_file():
                     self._json(
@@ -1098,6 +1415,32 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 data = self._body()
                 if path == "/api/project":
                     result = app.create_project(data)
+                elif path == "/api/project/spec":
+                    result = app.import_production_spec(data)
+                elif path == "/api/assets/import-workspace":
+                    result = app.import_workspace_assets(data.get("manifest_path"))
+                elif path == "/api/render/validate":
+                    result = app.render_engine.validate_project(
+                        app.project, str(data.get("profile", "draft"))
+                    )
+                    if not result["valid"]:
+                        self._json(
+                            HTTPStatus.UNPROCESSABLE_ENTITY,
+                            {
+                                **result,
+                                "error_code": "RENDER_NOT_READY",
+                                "error": "; ".join(result["errors"]),
+                            },
+                        )
+                        return
+                elif path == "/api/render-jobs":
+                    result = app.enqueue_render(data)
+                elif path.startswith("/api/render-jobs/") and path.endswith("/cancel"):
+                    job_id = unquote(path[len("/api/render-jobs/") : -len("/cancel")].strip("/"))
+                    result = app.render_queue.cancel(job_id)
+                elif path.startswith("/api/render-jobs/") and path.endswith("/retry"):
+                    job_id = unquote(path[len("/api/render-jobs/") : -len("/retry")].strip("/"))
+                    result = app.render_queue.retry(job_id)
                 elif path == "/api/director/generate":
                     result = app.create_project({**data, "source_type": "ollama"})
                 elif path == "/api/project/build":
@@ -1124,6 +1467,13 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                         path[len("/api/shots/") : -len("/regenerate")].strip("/")
                     )
                     result = app.regenerate(shot_id)
+                elif path.startswith("/api/shots/") and path.endswith("/variations"):
+                    shot_id = unquote(
+                        path[len("/api/shots/") : -len("/variations")].strip("/")
+                    )
+                    result = app.generate_shot_variations(
+                        shot_id, int(data.get("count", 3))
+                    )
                 elif path.startswith("/api/shots/") and path.endswith("/extend"):
                     shot_id = unquote(path[len("/api/shots/") : -len("/extend")].strip("/"))
                     result = app.extend_shot(shot_id, float(data.get("seconds", 0)))
@@ -1151,9 +1501,25 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
             except KeyError as exc:
                 self._json(HTTPStatus.NOT_FOUND, {"error": str(exc)})
             except (TypeError, ValueError, json.JSONDecodeError) as exc:
-                self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                self._json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error_code": "INVALID_REQUEST", "error": str(exc)},
+                )
             except LocalServiceError as exc:
-                self._json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                self._json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error_code": "LOCAL_SERVICE_ERROR", "error": str(exc)},
+                )
+            except RenderError as exc:
+                self._json(
+                    HTTPStatus.UNPROCESSABLE_ENTITY,
+                    {"error_code": "RENDER_NOT_READY", "error": str(exc)},
+                )
+            except RuntimeError as exc:
+                self._json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error_code": "PROVIDER_UNAVAILABLE", "error": str(exc)},
+                )
 
         def do_DELETE(self) -> None:
             path = urlparse(self.path).path
@@ -1258,12 +1624,12 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(
-    project_path: str | Path = "salma_video_project.json",
+    project_path: str | Path | None = None,
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
 ) -> None:
-    app = StudioApplication(project_path)
+    app = StudioApplication(project_path or default_project_path())
     server = ThreadingHTTPServer((host, port), make_handler(app))
     url = f"http://{host}:{server.server_port}/"
     print(f"Salma Video Studio is running at {url} (project: {app.project_path})")

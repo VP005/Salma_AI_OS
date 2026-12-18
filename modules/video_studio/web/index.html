@@ -92,22 +92,24 @@
           <section class="sidebar-settings provider-settings">
             <div class="settings-heading"><span class="eyebrow">PROVIDERS</span><strong>Generation settings</strong></div>
             <form id="provider-form" class="style-form">
-              <label>Video<select name="video" id="video-provider"><option value="mock">Deterministic mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI · local</option><option value="kling">Kling · template</option><option value="wan">Wan / One2.2 · template</option><option value="veo">Veo / Flow · template</option><option value="local">Local model · template</option></select></label>
+              <label>Video<select name="video" id="video-provider"><option value="mock">Deterministic mock</option><option value="dry_run">Dry run</option><option value="ffmpeg_image_motion">FFmpeg · still-image motion</option><option value="comfyui">ComfyUI · local</option><option value="kling">Kling · template</option><option value="wan">Wan / One2.2 · template</option><option value="veo">Veo / Flow · template</option><option value="local">Local model · template</option></select></label>
               <details class="routing-panel">
                 <summary>Per-shot provider routing</summary>
-                <label>Default<select id="route-default"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>Text-to-video<select id="route-text"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>Frames-to-video<select id="route-frames"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>References-to-video<select id="route-references"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>Video-to-video<select id="route-video"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>Extend<select id="route-extend"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Default<select id="route-default"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="ffmpeg_image_motion">FFmpeg image motion</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Text-to-video<select id="route-text"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="ffmpeg_image_motion">FFmpeg image motion</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Frames-to-video<select id="route-frames"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="ffmpeg_image_motion">FFmpeg image motion</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>References-to-video<select id="route-references"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="ffmpeg_image_motion">FFmpeg image motion</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Video-to-video<select id="route-video"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="ffmpeg_image_motion">FFmpeg image motion</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Extend<select id="route-extend"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="ffmpeg_image_motion">FFmpeg image motion</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
               </details>
               <label>Image<select name="image" id="image-provider"><option value="mock">Mock / references</option><option value="dry_run">Dry run</option><option value="kling">Kling · template</option><option value="wan">Wan / One2.2 · template</option><option value="local">Local model · template</option></select></label>
               <label>Audio<select name="audio" id="audio-provider"><option value="mock">Cue planning</option><option value="dry_run">Dry run</option><option value="audio_local">Local audio · template</option><option value="local">Local model · template</option></select></label>
               <p id="provider-note" class="muted">Mock generation is local and deterministic. Configure local services with environment variables.</p>
               <div id="capability-status" class="capability-status" aria-live="polite"></div>
+              <div id="provider-badges" class="provider-badges" aria-live="polite"></div>
               <button id="health-check" class="button button-quiet" type="button">Check local services</button>
               <div id="health-status" class="health-status muted" aria-live="polite">Local service status has not been checked.</div>
+              <div id="devtools-status" class="health-status muted" aria-live="polite">Local developer tools have not been checked.</div>
               <button class="button button-quiet" type="submit">Save providers</button>
             </form>
           </section>
@@ -178,14 +180,22 @@
         </div>
       </footer>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <section id="render-job-panel" class="render-job-panel hidden" aria-live="polite">
+        <div><strong id="render-job-title">Render job</strong><span id="render-job-message">Queued</span></div>
+        <progress id="render-job-progress" max="100" value="0"></progress>
+        <span id="render-job-percent">0%</span>
+        <button id="cancel-render-job" class="small-button">Cancel</button>
+        <button id="retry-render-job" class="small-button hidden">Retry</button>
+      </section>
       <dialog id="export-dialog" class="export-dialog">
         <div class="dialog-heading"><div><span class="eyebrow">RENDER SETUP</span><h2>Export plan</h2></div><button id="close-export" class="icon-button" aria-label="Close">×</button></div>
         <div class="export-options">
           <label>Aspect ratio<select id="export-aspect"><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option><option value="1:1">1:1 · Square</option></select></label>
           <label>Upscale<select id="upscale"><option value="">Original resolution</option><option value="2x">2× upscale</option><option value="4x">4× upscale</option></select></label>
+          <label>Render profile<select id="render-profile"><option value="draft">Draft preview · 1080p / 24fps</option><option value="final">Final export · 4K / 24fps</option></select></label>
           <label>Render mode<select id="render-mode"><option value="true">Dry run / plan</option><option value="false">Render with ffmpeg</option></select></label>
         </div>
-        <label class="output-path">Output path<input id="output-path" value="salma_video_output.mp4" /></label>
+        <label class="output-path">Output path<input id="output-path" value="" /></label>
         <p id="render-message" class="muted">Mock clips are placeholders; replace them with local media before a real render.</p>
         <video id="render-preview" class="render-preview hidden" controls></video>
         <pre id="render-plan"></pre>

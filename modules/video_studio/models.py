@@ -74,6 +74,7 @@ class Shot:
     status: str = "draft"
     mode: str = "text_to_video"
     asset_refs: list[str] = field(default_factory=list)
+    required_asset_refs: list[str] = field(default_factory=list)
     input_frames: list[str] = field(default_factory=list)
     start_frame: str | None = None
     end_frame: str | None = None
@@ -81,6 +82,7 @@ class Shot:
     generation_params: dict[str, Any] = field(default_factory=dict)
     output_uri: str | None = None
     errors: list[dict[str, str]] = field(default_factory=list)
+    warnings: list[dict[str, str]] = field(default_factory=list)
     variants: list[dict[str, Any]] = field(default_factory=list)
     job_id: str | None = None
     batch_id: str | None = None
@@ -255,6 +257,12 @@ class ProjectSpec:
                 errors.append(
                     f"Shot {shot.shot_id} references missing assets: "
                     f"{', '.join(sorted(missing))}."
+                )
+            absent_required = set(shot.required_asset_refs) - set(shot.asset_refs)
+            if absent_required:
+                errors.append(
+                    f"Shot {shot.shot_id} is missing required character/reference "
+                    f"assets: {', '.join(sorted(absent_required))}."
                 )
         for cue in self.timeline.audio_cues:
             if cue.asset_id and cue.asset_id not in asset_ids:

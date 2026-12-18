@@ -35,6 +35,22 @@ def capability_profiles(
             if provider_id in {"mock", "dry_run"}:
                 status = "dry_run_only"
                 note = "Validates and records deterministic IDs; creates no video."
+            elif provider_id == "ffmpeg_image_motion":
+                provider_capabilities = provider.get("capabilities", {})
+                supported_modes = {
+                    mode
+                    for mode in GENERATION_MODES
+                    if provider_capabilities.get(mode) is True
+                }
+                if provider.get("adapter_ready") and mode in supported_modes:
+                    status = "supported_locally"
+                    note = "Creates a real Ken Burns clip from a user-provided still; not AI synthesis."
+                elif mode in supported_modes:
+                    status = "needs_configuration"
+                    note = "FFmpeg is missing or not configured."
+                else:
+                    status = "unsupported"
+                    note = "Local image motion does not synthesize video from text."
             elif provider_id == "comfyui":
                 configured_modes = set(provider.get("modes", []))
                 if mode in configured_modes and provider.get("adapter_ready"):

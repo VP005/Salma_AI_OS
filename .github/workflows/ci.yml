@@ -1,0 +1,20 @@
+name: SALMA STUDIO CI
+
+on:
+  push:
+    branches: [main, "feat/salma-video-studio-core"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  studio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip pytest ruff
+      - run: ruff check --select E,F --ignore E501 modules/video_studio tests/test_video_studio.py
+      - run: python -m compileall -q modules/video_studio tests/test_video_studio.py
+      - run: python -m pytest -q tests/test_video_studio.py

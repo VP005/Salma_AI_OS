@@ -11,6 +11,8 @@ from .models import ProjectSpec
 from .project_io import load_project, save_project
 from .providers import GenerationRouter, MockVideoProvider
 from .timeline import TimelineAssembler
+from .workspace import default_project_path
+from . import devtools
 
 
 def _read_changes(value: str) -> dict[str, Any]:
@@ -39,15 +41,65 @@ def _parser() -> argparse.ArgumentParser:
     extend.add_argument("--seconds", type=float, required=True)
 
     ui = commands.add_parser("ui", help="Run the local Video Studio web application.")
-    ui.add_argument("--project", default="salma_video_project.json")
+    ui.add_argument("--project", default=str(default_project_path()))
     ui.add_argument("--host", default="127.0.0.1")
     ui.add_argument("--port", type=int, default=8765)
     ui.add_argument("--no-browser", action="store_true")
 
     render = commands.add_parser("render", help="Render with ffmpeg or print a dry-run plan.")
     render.add_argument("project")
-    render.add_argument("--output", default="salma_video_output.mp4")
+    render.add_argument("--output")
     render.add_argument("--dry-run", action="store_true")
+
+    tools = commands.add_parser("devtools", help="Run local studio diagnostics and safe tooling.")
+    tool_commands = tools.add_subparsers(dest="tool", required=True)
+    python_check = tool_commands.add_parser("check-python")
+    python_check.add_argument("paths", nargs="+")
+    workspace_check = tool_commands.add_parser("check-workspace")
+    workspace_check.add_argument("--config")
+    project_check = tool_commands.add_parser("validate-project")
+    project_check.add_argument("project")
+    motion = tool_commands.add_parser("motion-curve")
+    motion.add_argument("project")
+    motion.add_argument("shot_id")
+    motion.add_argument("--samples", type=int, default=21)
+    arabic = tool_commands.add_parser("arabic-check")
+    arabic.add_argument("text")
+    media = tool_commands.add_parser("media-check")
+    media.add_argument("path")
+    media.add_argument("--operation", choices=("integrity", "loudness"), default="integrity")
+    keyframes = tool_commands.add_parser("keyframes")
+    keyframes.add_argument("media")
+    keyframes.add_argument("output_dir")
+    keyframes.add_argument("--every-seconds", type=float, default=2)
+    smoke = tool_commands.add_parser("smoke-test")
+    smoke.add_argument("--output")
+    tool_commands.add_parser("capabilities")
+    patch = tool_commands.add_parser("export-diff")
+    patch.add_argument("destination")
+    patch.add_argument("--repository", default=".")
+    sync = tool_commands.add_parser("safe-sync")
+    sync.add_argument("--repository", default=".")
+    sync.add_argument("--patch")
+    bundle = tool_commands.add_parser("release-bundle")
+    bundle.add_argument("project")
+    bundle.add_argument("destination")
+    bundle.add_argument("--readme")
+    draft = tool_commands.add_parser("issue-pr-draft")
+    draft.add_argument("--title", required=True)
+    draft.add_argument("--summary", required=True)
+    draft.add_argument("--test", action="append", default=[])
+    editor = tool_commands.add_parser("open-editor")
+    editor.add_argument("path")
+    fallback = tool_commands.add_parser("simulate-fallback")
+    fallback.add_argument("--reference-available", action="store_true")
+    seeds = tool_commands.add_parser("seed-vault")
+    seeds.add_argument("project")
+    seeds.add_argument("--shot-id")
+    seeds.add_argument("--seed", type=int)
+    contact_sheet = tool_commands.add_parser("contact-sheet")
+    contact_sheet.add_argument("project")
+    contact_sheet.add_argument("destination")
 
     for name in ("status", "validate"):
         sub = commands.add_parser(name)
@@ -78,6 +130,47 @@ def main(argv: list[str] | None = None) -> int:
             open_browser=not args.no_browser,
         )
         return 0
+
+    if args.command == "devtools":
+        if args.tool == "check-python":
+            result = devtools.check_python(args.paths)
+        elif args.tool == "check-workspace":
+            result = devtools.check_workspace_paths(args.config)
+        elif args.tool == "validate-project":
+            result = devtools.validate_project_file(args.project)
+        elif args.tool == "motion-curve":
+            result = devtools.motion_curve(args.project, args.shot_id, args.samples)
+        elif args.tool == "arabic-check":
+            result = devtools.arabic_text_status(args.text)
+        elif args.tool == "media-check":
+            result = devtools.ffmpeg_media_diagnostic(args.path, args.operation)
+        elif args.tool == "keyframes":
+            result = devtools.extract_keyframes(args.media, args.output_dir, args.every_seconds)
+        elif args.tool == "smoke-test":
+            result = devtools.ffmpeg_smoke_test(args.output)
+        elif args.tool == "capabilities":
+            result = devtools.capability_report()
+        elif args.tool == "export-diff":
+            result = devtools.export_git_patch(args.destination, args.repository)
+        elif args.tool == "safe-sync":
+            result = devtools.safe_branch_sync(args.repository, args.patch)
+        elif args.tool == "release-bundle":
+            result = devtools.build_release_bundle(args.project, args.destination, args.readme)
+        elif args.tool == "issue-pr-draft":
+            print(devtools.issue_pr_draft(args.title, args.summary, args.test))
+            return 0
+        elif args.tool == "open-editor":
+            result = devtools.open_in_editor(args.path)
+        elif args.tool == "simulate-fallback":
+            result = devtools.simulate_fallback(args.reference_available)
+        elif args.tool == "seed-vault":
+            result = devtools.seed_vault(args.project, args.shot_id, args.seed)
+        elif args.tool == "contact-sheet":
+            result = devtools.create_contact_sheet(args.project, args.destination)
+        else:
+            return 2
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result.get("ok", True) else 1
 
     if args.command == "render":
         project = load_project(args.project)

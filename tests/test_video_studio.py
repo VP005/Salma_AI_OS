@@ -43,6 +43,12 @@ from modules.video_studio.providers import (
 from modules.video_studio.timeline import TimelineAssembler
 from modules.video_studio.web_server import StudioApplication, make_handler
 from modules.video_studio.style_engine import STYLE_PRESETS, style_spec
+from modules.video_studio.schemas import (
+    project_to_document,
+    validate_project_document,
+)
+from modules.video_studio.workspace import default_project_path, generated_videos_path
+from modules.video_studio import devtools
 
 
 def make_project() -> ProjectSpec:
@@ -85,6 +91,43 @@ def test_director_build_round_trip_and_cli_workflow(tmp_path):
     loaded = load_project(path)
     assert loaded.to_dict() == project.to_dict()
     assert loaded.validate() == []
+
+
+def test_canonical_project_schema_round_trip_and_rejects_unknown_fields():
+    document = project_to_document(make_project()).to_dict()
+    assert validate_project_document(document) == []
+    document["unexpected"] = True
+    assert any("Unknown project fields" in error for error in validate_project_document(document))
+
+
+def test_workspace_config_routes_projects_and_outputs_to_configured_paths(tmp_path, monkeypatch):
+    config = tmp_path / "workspace_env.json"
+    config.write_text(
+        json.dumps(
+            {
+                "workspace_root": str(tmp_path / "workspace"),
+                "project_dir": str(tmp_path / "workspace" / "projects"),
+                "outputs_dir": str(tmp_path / "workspace" / "outputs" / "generated_videos"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SALMA_WORKSPACE_ENV", str(config))
+    monkeypatch.delenv("SALMA_PROJECT_DIR", raising=False)
+    monkeypatch.delenv("SALMA_GENERATED_VIDEO_DIR", raising=False)
+    assert default_project_path() == tmp_path / "workspace" / "projects" / "salma_video_project.json"
+    assert generated_videos_path() == tmp_path / "workspace" / "outputs" / "generated_videos"
+
+
+def test_embedded_devtools_validate_syntax_and_flag_unsafe_windows_paths(tmp_path):
+    source = tmp_path / "valid.py"
+    source.write_text("answer = 42\n", encoding="utf-8")
+    assert devtools.check_python([source])["ok"]
+    config = tmp_path / "workspace_env.json"
+    config.write_text(json.dumps({"workspace_root": "C:\\Salma", "outputs_dir": "D:\\renders"}), encoding="utf-8")
+    report = devtools.check_workspace_paths(config)
+    assert not report["ok"]
+    assert len(report["errors"]) == 2
 
 
 def test_patch_versions_shot_and_extend(tmp_path):
@@ -240,7 +283,7 @@ def test_validation_and_export_plan():
     assert (plan["width"], plan["height"], plan["fps"]) == (1080, 1920, 30)
     assert plan["execution"].startswith("not_run")
     assert plan["ffmpeg_argv"][0] == "ffmpeg"
-    assert plan["ffmpeg_argv"][-1] == "salma_video_output.mp4"
+    assert plan["ffmpeg_argv"][-1].endswith("project-test-draft.mp4")
     assert "./media/shot-1.mp4" in plan["unresolved_inputs"]
     script = TimelineAssembler(GenerationRouter(MockVideoProvider())).export_script(project)
     assert "ffmpeg" in script and "./media/shot-1.mp4" in script
@@ -343,6 +386,22 @@ def test_regenerating_different_output_records_comparable_variant():
     assert shot.variants[0]["output_uri"] == "mock://video/one.mp4"
 
 
+def test_multi_seed_variations_are_deterministic_and_record_previous_outputs():
+    project = make_project()
+    seeds = []
+
+    class SeedProvider:
+        def generate(self, request: GenerationRequest) -> GenerationResult:
+            seeds.append(request.parameters["seed"])
+            return GenerationResult(f"mock://video/seed-{seeds[-1]}.mp4", "seed-test")
+
+    assembler = TimelineAssembler(GenerationRouter(SeedProvider()))
+    first = assembler.generate_variations(project, "shot-1", count=3)
+    assert seeds == [first[0]["seed"] + offset for offset in range(3)]
+    assert len(seeds) == 3
+    assert project.find_shot("shot-1").variants
+
+
 def test_render_falls_back_to_downloadable_plan_without_ffmpeg(monkeypatch):
     project = make_project()
     project.find_shot("shot-1").output_uri = "mock://video/clip.mp4"
@@ -365,6 +424,38 @@ def test_generate_full_film_builds_then_returns_safe_render_fallback(tmp_path, m
     assert result["render"]["reason"] == "ffmpeg_not_found"
     assert result["render"]["plan"]["unresolved_inputs"]
     assert app.project.export["last_render"]["status"] == "ffmpeg_not_found"
+
+
+def test_chapter_render_job_contains_only_selected_scene(tmp_path, monkeypatch):
+    app = StudioApplication(tmp_path / "chapter-project.json")
+    app.project = make_project()
+    app.project.scenes.append(
+        Scene(
+            scene_id="scene-2",
+            title="Night",
+            shots=[Shot(shot_id="shot-2", prompt="A lantern in the rain")],
+        )
+    )
+    app.project.rebuild_timeline_order()
+    app._save()
+    monkeypatch.setattr(
+        app.render_engine,
+        "validate_project",
+        lambda project, profile: {"valid": True, "errors": []},
+    )
+    captured = {}
+    monkeypatch.setattr(
+        app.render_queue,
+        "enqueue",
+        lambda payload: captured.update(payload) or {"job_id": "job-test"},
+    )
+
+    job = app.enqueue_render({"profile": "draft", "scene_id": "scene-2"})
+
+    assert job["job_id"] == "job-test"
+    assert [shot["shot_id"] for scene in captured["project"]["scenes"] for shot in scene["shots"]] == ["shot-2"]
+    assert captured["project"]["timeline"]["shot_order"] == ["shot-2"]
+    assert captured["output_path"].endswith("-scene-2-draft.mp4")
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
@@ -947,7 +1038,11 @@ def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
         health_status, health_payload = call("/api/health")
         health = json.loads(health_payload)
         assert health_status == 200
-        assert set(health) == {"ollama", "comfyui", "ffmpeg", "tts", "music"}
+        assert {"ollama", "comfyui", "ffmpeg", "tts", "music"} <= set(health)
+        assert health["error_code"] in {"HEALTH_OK", "LOCAL_SERVICES_MISSING"}
+        tool_status, tool_payload = call("/api/devtools/status")
+        assert tool_status == 200
+        assert json.loads(tool_payload)["tools"]["project_validator"]["available"]
 
         _, created = call(
             "/api/project",
@@ -1026,6 +1121,10 @@ def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
         call(f"/api/shots/{shot_id}/extend", "POST", {"seconds": 2})
         call(f"/api/shots/{shot_id}/regenerate", "POST", {})
         call(f"/api/shots/{shot_id}/lock", "POST", {"locked": False})
+        _, variation_payload = call(
+            f"/api/shots/{shot_id}/variations", "POST", {"count": 2}
+        )
+        assert len(json.loads(variation_payload)["variations"]) == 2
         _, added_audio = call(
             "/api/audio",
             "POST",
@@ -1070,11 +1169,19 @@ def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
         shot_file = tmp_path / "shot-preview.mp4"
         shot_file.write_bytes(b"preview bytes")
         app.project.find_shot(shot_id).output_uri = str(shot_file)
+        app.project.find_shot(shot_id).variants = [
+            {"prompt": "Prior take", "output_uri": str(shot_file)}
+        ]
         status, preview = call(
             f"/api/shots/{shot_id}/preview",
             headers={"Range": "bytes=0-6"},
         )
         assert status == 206 and preview == b"preview"
+        status, variant_preview = call(
+            f"/api/shots/{shot_id}/variants/0/preview",
+            headers={"Range": "bytes=0-6"},
+        )
+        assert status == 206 and variant_preview == b"preview"
         _, styled = call(
             "/api/style",
             "POST",

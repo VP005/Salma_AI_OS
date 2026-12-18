@@ -263,3 +263,42 @@ class PerShotProviderRouter:
             result.metadata = {}
         result.metadata.setdefault("routed_provider", provider_name)
         return result
+
+
+class FallbackVideoProvider:
+    """Try a configured primary route, then a clearly reported compatible local path."""
+
+    def __init__(
+        self,
+        primary: VideoProvider,
+        fallback: VideoProvider,
+        compatible_modes: set[str] | None = None,
+    ) -> None:
+        self.primary = primary
+        self.fallback = fallback
+        self.compatible_modes = compatible_modes or {
+            "frames_to_video",
+            "references_to_video",
+        }
+        self.name = getattr(primary, "name", type(primary).__name__)
+
+    def generate(self, request: GenerationRequest) -> GenerationResult:
+        try:
+            return self.primary.generate(request)
+        except (RuntimeError, OSError) as primary_error:
+            if request.mode not in self.compatible_modes:
+                raise
+            result = self.fallback.generate(request)
+            result.metadata.update(
+                {
+                    "fallback_used": "true",
+                    "fallback_provider": str(
+                        getattr(self.fallback, "name", type(self.fallback).__name__)
+                    ),
+                    "fallback_reason": str(primary_error),
+                }
+            )
+            result.provider = str(
+                getattr(self.fallback, "name", type(self.fallback).__name__)
+            )
+            return result
