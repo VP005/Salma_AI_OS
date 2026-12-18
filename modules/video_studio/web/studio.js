@@ -149,7 +149,12 @@ function renderProviders() {
     });
   $("#provider-note").textContent = templateNotes.length
     ? `${templateNotes.join(" · ")}. Secrets are never stored in the project.`
-    : "Mock/dry-run runs locally. External templates need an adapter and environment credentials.";
+    : "Mock/dry-run runs locally. External templates need an endpoint and optional API key environment variable.";
+  const videoProvider = providers.video || "mock";
+  $("#provider-badge-text").textContent =
+    videoProvider === "mock" ? "MOCK ENGINE"
+      : videoProvider === "dry_run" ? "DRY RUN"
+      : `${String(videoProvider).toUpperCase()} PROVIDER`;
 }
 
 function renderScenes() {
@@ -266,15 +271,37 @@ $("#scenario-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   setBusy(true);
   try {
-    const result = await mutate("/api/project", "POST", {
+    const sourceType = $("#scenario-format").value;
+    const body = {
       scenario: $("#scenario-text").value,
-      source_type: $("#scenario-format").value,
+      source_type: sourceType,
       title: $("#scenario-title").value || null,
-    });
+    };
+    if (sourceType === "image") {
+      const image = $("#scenario-image").files[0];
+      if (!image) throw new Error("Choose a reference image.");
+      if (image.size > 5_000_000) throw new Error("Reference image must be 5 MB or smaller.");
+      body.mime_type = image.type;
+      body.data_base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",", 2)[1]);
+        reader.onerror = () => reject(new Error("Could not read the selected image."));
+        reader.readAsDataURL(image);
+      });
+      body.scenario = $("#scenario-text").value || "Extend this reference image into a cinematic sequence.";
+    }
+    const result = await mutate("/api/project", "POST", body);
     $("#scenario-editor").classList.add("hidden");
     notify(`Scenario created · ${result.build.generated.length} shots generated`);
   } catch {}
   finally { setBusy(false); }
+});
+
+$("#scenario-format").addEventListener("change", () => {
+  const imageMode = $("#scenario-format").value === "image";
+  $("#scenario-image-wrap").classList.toggle("hidden", !imageMode);
+  $("#scenario-text").classList.toggle("hidden", imageMode);
+  $("#scenario-submit").textContent = imageMode ? "Create from image" : "Create & generate";
 });
 
 $("#add-asset-toggle").addEventListener("click", () => {
@@ -321,10 +348,12 @@ sceneList.addEventListener("click", async (event) => {
   const restore = event.target.closest("[data-restore-variant]");
   if (restore) {
     const card = restore.closest("[data-shot-id]");
-    const shot = state.project.scenes.flatMap((scene) => scene.shots).find((item) => item.shot_id === card.dataset.shotId);
-    const variant = shot.variants[Number(restore.dataset.restoreVariant)];
     try {
-      await mutate(`/api/shots/${encodeURIComponent(shot.shot_id)}/patch`, "POST", { prompt: variant.prompt });
+      await mutate(
+        `/api/shots/${encodeURIComponent(card.dataset.shotId)}/restore/${encodeURIComponent(restore.dataset.restoreVariant)}`,
+        "POST",
+        {},
+      );
     } catch {}
     return;
   }
@@ -454,6 +483,18 @@ $("#validate-button").addEventListener("click", async () => {
   } catch (error) {
     notify(error.message, true);
   }
+});
+
+$("#generate-all").addEventListener("click", async () => {
+  setBusy(true);
+  try {
+    const result = await mutate("/api/project/build", "POST", {});
+    notify(
+      `Generation complete · ${result.build.generated.length} generated`,
+      result.build.failed.length > 0,
+    );
+  } catch {}
+  finally { setBusy(false); }
 });
 
 $("#style-preset").addEventListener("change", () => {

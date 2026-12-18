@@ -15,6 +15,9 @@ The interface creates projects from Markdown (`# project`, `## scene`,
 `### shot`) or JSON; manages versioned reference assets; edits, locks,
 regenerates, extends, and compares shot variants; builds an individual scene
 chapter; and stores audio cues and export settings after each operation.
+The **Generate all** control builds every unlocked shot in the project.
+The **One reference image** scenario mode creates an image-to-video storyboard
+and keeps the uploaded reference as a versioned asset.
 Image references may be uploaded as PNG, JPEG, or WebP up to 5 MB. Audio
 assets can reference local paths; their timing, offset, and gain are carried
 into the ffmpeg plan.
@@ -28,6 +31,11 @@ Kling, Wan / One2.2, Veo / Flow, and local-model options are explicitly
 unavailable templates until an adapter is installed. Their required
 credential/model variables are named in the interface; secret values are
 never entered into or stored in the project.
+When a compatible HTTP video endpoint is available, set
+`SALMA_LOCAL_VIDEO_ENDPOINT`, `SALMA_KLING_ENDPOINT`,
+`SALMA_WAN_ENDPOINT`, or `SALMA_VEO_ENDPOINT`. Optional API keys remain in
+the matching `SALMA_*_API_KEY` or `SALMA_LOCAL_VIDEO_API_KEY` environment variable and are sent only to the
+configured endpoint; they are never persisted in project JSON.
 
 Use the **Final export** dialog for a dry run, a JSON render plan, or a
 downloadable ffmpeg shell script. Real rendering invokes ffmpeg when it is

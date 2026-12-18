@@ -20,6 +20,7 @@ from .project_io import load_project, save_project
 from .providers import (
     DryRunVideoProvider,
     GenerationRouter,
+    HTTPVideoProvider,
     MockVideoProvider,
     UnavailableVideoProvider,
 )
@@ -31,26 +32,36 @@ PROVIDER_TEMPLATES = {
     "kling": {
         "label": "Kling",
         "credential_env": "SALMA_KLING_API_KEY",
+        "api_key_env": "SALMA_KLING_API_KEY",
+        "endpoint_env": "SALMA_KLING_ENDPOINT",
         "adapter_ready": False,
     },
     "wan": {
         "label": "Wan / One2.2",
         "credential_env": "SALMA_WAN_MODEL_PATH",
+        "api_key_env": "SALMA_WAN_API_KEY",
+        "endpoint_env": "SALMA_WAN_ENDPOINT",
         "adapter_ready": False,
     },
     "veo": {
         "label": "Veo / Flow",
         "credential_env": "SALMA_VEO_API_KEY",
+        "api_key_env": "SALMA_VEO_API_KEY",
+        "endpoint_env": "SALMA_VEO_ENDPOINT",
         "adapter_ready": False,
     },
     "local": {
         "label": "Local model",
         "credential_env": "SALMA_LOCAL_VIDEO_ENDPOINT",
+        "api_key_env": "SALMA_LOCAL_VIDEO_API_KEY",
+        "endpoint_env": "SALMA_LOCAL_VIDEO_ENDPOINT",
         "adapter_ready": False,
     },
     "audio_local": {
         "label": "Local audio model",
         "credential_env": "SALMA_LOCAL_AUDIO_ENDPOINT",
+        "api_key_env": "SALMA_LOCAL_AUDIO_API_KEY",
+        "endpoint_env": "SALMA_LOCAL_AUDIO_ENDPOINT",
         "adapter_ready": False,
     },
 }
@@ -101,18 +112,56 @@ class StudioApplication:
     def create_project(self, data: dict[str, Any]) -> dict[str, Any]:
         scenario = data.get("scenario", "")
         title = data.get("title")
-        if not isinstance(scenario, str) or not scenario.strip():
-            raise ValueError("Scenario text is required.")
         source_type = data.get("source_type", "markdown")
         with self.lock:
-            if source_type == "json":
+            if source_type == "image":
+                if not isinstance(scenario, str) or not scenario.strip():
+                    raise ValueError("Image project prompt is required.")
+                if not data.get("data_base64"):
+                    raise ValueError("A reference image is required.")
+                uri = self._save_image(
+                    str(data["data_base64"]),
+                    str(data.get("mime_type", "")),
+                )
+                project_title = str(title).strip() if title else "Image film"
+                project = self.director.from_markdown(
+                    f"# {project_title}\n\n## Visual sequence\n\n"
+                    f"### Opening image\n{scenario}",
+                    title=project_title,
+                )
+                registry = AssetsRegistry.from_project(project)
+                asset = registry.add(
+                    AssetRef(
+                        asset_id=new_id("asset"),
+                        kind="location",
+                        uri=uri,
+                        metadata={
+                            "name": "Opening reference",
+                            "description": scenario.strip(),
+                            "mime_type": str(data.get("mime_type", "")),
+                            "uploaded": True,
+                        },
+                    )
+                )
+                registry.bind("location", asset.asset_id)
+                project.assets = registry.all_assets()
+                project.asset_bindings = registry.bindings
+                shot = project.all_shots()[0]
+                shot.mode = "frames_to_video"
+                shot.start_frame = uri
+                shot.asset_refs = [asset.asset_id]
+            elif source_type == "json":
+                if not isinstance(scenario, str) or not scenario.strip():
+                    raise ValueError("Scenario text is required.")
                 project = self.director.from_json(scenario)
                 if title:
                     project.title = str(title)
             elif source_type == "markdown":
+                if not isinstance(scenario, str) or not scenario.strip():
+                    raise ValueError("Scenario text is required.")
                 project = self.director.from_markdown(scenario, title=title)
             else:
-                raise ValueError("source_type must be markdown or json.")
+                raise ValueError("source_type must be markdown, json, or image.")
             if not project.all_shots():
                 raise ValueError("Scenario must contain at least one shot.")
             project.provider_settings = dict(self.project.provider_settings)
@@ -121,6 +170,12 @@ class StudioApplication:
             report = self.assembler.build(self.project)
             self._save()
             return {"state": self.state(), "build": report}
+
+    def build_all(self) -> dict[str, Any]:
+        with self.lock:
+            report = self.assembler.build(self.project)
+            self._save()
+            return {"build": report, "state": self.state()}
 
     def add_asset(self, data: dict[str, Any]) -> dict[str, Any]:
         role = data.get("role", "character")
@@ -225,10 +280,13 @@ class StudioApplication:
             },
         }
         for key, template in PROVIDER_TEMPLATES.items():
+            endpoint_env = template["endpoint_env"]
             result[key] = {
                 **template,
                 "active": key in self.project.provider_settings.values(),
                 "credential_present": bool(os.environ.get(template["credential_env"])),
+                "endpoint_present": bool(os.environ.get(endpoint_env)),
+                "adapter_ready": bool(os.environ.get(endpoint_env)),
             }
         return result
 
@@ -332,6 +390,39 @@ class StudioApplication:
             report = self.assembler.build(self.project)
             self._save()
             return {"shot": shot.__dict__, "build": report, "state": self.state()}
+
+    def restore_variant(self, shot_id: str, variant_index: int) -> dict[str, Any]:
+        with self.lock:
+            shot = self.project.find_shot(shot_id)
+            if variant_index < 0 or variant_index >= len(shot.variants):
+                raise KeyError("Shot variant not found.")
+            snapshot = dict(shot.variants[variant_index])
+            snapshot.pop("variants", None)
+            snapshot.pop("shot_id", None)
+            candidate = type(shot)(shot_id=shot.shot_id, **snapshot)
+            candidate.status = "needs_regen"
+            candidate.errors = []
+            shot.variants.append(
+                {
+                    key: value
+                    for key, value in shot.__dict__.items()
+                    if key != "variants"
+                }
+            )
+            shot.prompt = candidate.prompt
+            shot.duration_sec = candidate.duration_sec
+            shot.status = candidate.status
+            shot.mode = candidate.mode
+            shot.asset_refs = candidate.asset_refs
+            shot.input_frames = candidate.input_frames
+            shot.start_frame = candidate.start_frame
+            shot.end_frame = candidate.end_frame
+            shot.source_video = candidate.source_video
+            shot.generation_params = candidate.generation_params
+            shot.output_uri = candidate.output_uri
+            shot.errors = candidate.errors
+            self._save()
+            return {"shot": shot.__dict__, "state": self.state()}
 
     def lock_shot(self, shot_id: str, locked: bool) -> dict[str, Any]:
         with self.lock:
@@ -445,9 +536,17 @@ class StudioApplication:
             provider = DryRunVideoProvider()
         else:
             template = PROVIDER_TEMPLATES[selected]
-            provider = UnavailableVideoProvider(
-                template["label"], template["credential_env"]
-            )
+            endpoint_env = template["endpoint_env"]
+            if os.environ.get(endpoint_env, "").strip():
+                provider = HTTPVideoProvider(
+                    template["label"],
+                    endpoint_env,
+                    template["api_key_env"],
+                )
+            else:
+                provider = UnavailableVideoProvider(
+                    template["label"], template["credential_env"]
+                )
         self.assembler.router = GenerationRouter(provider)
 
     def _save_image(self, encoded: str, mime_type: str) -> str:
@@ -610,6 +709,8 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 data = self._body()
                 if path == "/api/project":
                     result = app.create_project(data)
+                elif path == "/api/project/build":
+                    result = app.build_all()
                 elif path == "/api/assets":
                     result = app.add_asset(data)
                 elif path == "/api/audio":
@@ -636,6 +737,11 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 elif path.startswith("/api/shots/") and path.endswith("/lock"):
                     shot_id = unquote(path[len("/api/shots/") : -len("/lock")].strip("/"))
                     result = app.lock_shot(shot_id, bool(data.get("locked", True)))
+                elif path.startswith("/api/shots/") and "/restore/" in path:
+                    shot_and_variant = path[len("/api/shots/") :].split("/restore/", 1)
+                    shot_id = unquote(shot_and_variant[0])
+                    variant_index = int(shot_and_variant[1])
+                    result = app.restore_variant(shot_id, variant_index)
                 elif path.startswith("/api/scenes/") and path.endswith("/build"):
                     scene_id = unquote(path[len("/api/scenes/") : -len("/build")].strip("/"))
                     result = app.build_scene(scene_id)

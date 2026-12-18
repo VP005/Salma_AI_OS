@@ -22,6 +22,7 @@ from modules.video_studio.providers import (
     GenerationRequest,
     GenerationResult,
     GenerationRouter,
+    HTTPVideoProvider,
     MockVideoProvider,
 )
 from modules.video_studio.timeline import TimelineAssembler
@@ -280,6 +281,81 @@ def test_json_scenario_is_accepted():
         )
     )
     assert project.find_shot("sh").status == "draft"
+
+
+def test_http_video_provider_requires_endpoint_and_accepts_output_url(monkeypatch):
+    provider = HTTPVideoProvider("Local model", "SALMA_TEST_VIDEO_ENDPOINT", "SALMA_TEST_VIDEO_KEY")
+    try:
+        provider.generate(
+            GenerationRequest("p", "s", "A cinematic scene", "text_to_video", 4)
+        )
+    except RuntimeError as exc:
+        assert "endpoint is not configured" in str(exc)
+    else:
+        raise AssertionError("Missing endpoint should fail explicitly")
+
+    received = {}
+
+    from http.server import BaseHTTPRequestHandler
+
+    class HTTPHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            received.update(json.loads(self.rfile.read(length)))
+            payload = json.dumps({"output_uri": "https://media.example/clip.mp4"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), HTTPHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("SALMA_TEST_VIDEO_ENDPOINT", f"http://127.0.0.1:{server.server_port}/generate")
+    try:
+        result = provider.generate(
+            GenerationRequest("p", "s", "A cinematic scene", "text_to_video", 4)
+        )
+        assert result.output_uri == "https://media.example/clip.mp4"
+        assert received["prompt"] == "A cinematic scene"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_image_project_and_variant_restore(tmp_path):
+    app = StudioApplication(tmp_path / "image-studio.json")
+    image_bytes = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII="
+    )
+    created = app.create_project(
+        {
+            "source_type": "image",
+            "scenario": "A cyclist travels through a neon market at midnight.",
+            "title": "Neon Ride",
+            "mime_type": "image/png",
+            "data_base64": base64.b64encode(image_bytes).decode(),
+        }
+    )
+    shot = created["state"]["project"]["scenes"][0]["shots"][0]
+    assert shot["mode"] == "frames_to_video"
+    assert shot["start_frame"]
+    assert shot["asset_refs"]
+
+    original_prompt = shot["prompt"]
+    patched = app.patch_shot(
+        shot["shot_id"],
+        {"prompt": "A cyberpunk cyclist turns beneath neon signs"},
+    )
+    assert patched["shot"]["variants"][0]["prompt"] == original_prompt
+    restored = app.restore_variant(shot["shot_id"], 0)
+    assert restored["shot"]["prompt"] == original_prompt
+    assert restored["shot"]["status"] == "needs_regen"
 
 
 def test_local_web_ui_and_api_persist_project_mutations(tmp_path):

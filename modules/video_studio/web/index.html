@@ -106,17 +106,18 @@
                 <div class="scenario-toolbar">
                   <div><strong>Start from a scenario</strong><span>Markdown headings or a ProjectSpec JSON document</span></div>
                   <div class="scenario-actions">
-                    <select id="scenario-format" aria-label="Scenario format"><option value="markdown">Markdown</option><option value="json">Project JSON</option></select>
-                    <button class="button button-primary" type="submit">Create &amp; generate</button>
+                    <select id="scenario-format" aria-label="Scenario format"><option value="markdown">Markdown screenplay</option><option value="json">Project JSON</option><option value="image">One reference image</option></select>
+                    <button class="button button-primary" type="submit" id="scenario-submit">Create &amp; generate</button>
                   </div>
                 </div>
                 <textarea id="scenario-text" rows="8" placeholder="# The Last Light&#10;&#10;## At the harbor&#10;&#10;### The arrival&#10;A lone traveler steps into the golden dusk."></textarea>
+                <label id="scenario-image-wrap" class="title-input hidden">Reference image<input id="scenario-image" type="file" accept="image/png,image/jpeg,image/webp" /></label>
                 <label class="title-input">Project title <input id="scenario-title" placeholder="Optional — inferred from the scenario" /></label>
               </form>
             </div>
             <div class="story-meta">
               <div class="story-count"><span id="shot-count">0</span> SHOTS <span class="meta-divider">·</span> <span id="done-count">0</span> READY</div>
-              <div class="story-tools"><span class="provider-badge"><i></i> MOCK ENGINE</span><button id="validate-button" class="text-button">Check project</button></div>
+              <div class="story-tools"><span class="provider-badge"><i></i> <span id="provider-badge-text">MOCK ENGINE</span></span><button id="generate-all" class="small-button regen">Generate all</button><button id="validate-button" class="text-button">Check project</button></div>
             </div>
             <div id="scene-list" class="scene-list"></div>
             <div id="empty-state" class="empty-state">

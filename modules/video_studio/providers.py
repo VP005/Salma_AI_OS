@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 from typing import Protocol
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from .models import GENERATION_MODES
 
@@ -89,6 +92,99 @@ class UnavailableVideoProvider:
             f"{self.provider_name} is a provider template only; its adapter is not "
             f"installed. Configure {self.credential_env} and an adapter to generate."
         )
+
+
+class HTTPVideoProvider:
+    """Connect a generic HTTP video endpoint without storing credentials."""
+
+    def __init__(
+        self,
+        provider_name: str,
+        endpoint_env: str,
+        api_key_env: str,
+        timeout: int = 300,
+    ) -> None:
+        self.provider_name = provider_name
+        self.endpoint_env = endpoint_env
+        self.api_key_env = api_key_env
+        self.timeout = timeout
+
+    def generate(self, request: GenerationRequest) -> GenerationResult:
+        endpoint = os.environ.get(self.endpoint_env, "").strip()
+        if not endpoint:
+            raise RuntimeError(
+                f"{self.provider_name} endpoint is not configured. Set "
+                f"{self.endpoint_env} to a compatible video-generation HTTP endpoint."
+            )
+        payload = {
+            "prompt": request.prompt,
+            "mode": request.mode,
+            "duration": request.duration_sec,
+            "assets": request.asset_refs,
+            "input_frames": request.input_frames,
+            "start_frame": request.start_frame,
+            "end_frame": request.end_frame,
+            "source_video": request.source_video,
+            "parameters": request.parameters,
+        }
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        api_key = os.environ.get(self.api_key_env, "").strip()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        http_request = Request(
+            endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urlopen(http_request, timeout=self.timeout) as response:
+                response_data = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace").strip()
+            raise RuntimeError(
+                f"{self.provider_name} returned HTTP {exc.code}: {detail or exc.reason}"
+            ) from exc
+        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise RuntimeError(
+                f"{self.provider_name} endpoint could not be reached: {exc}"
+            ) from exc
+
+        output_uri = _response_output_uri(response_data)
+        if not output_uri:
+            raise RuntimeError(
+                f"{self.provider_name} returned no output URL or URI "
+                "(expected output_uri, video_uri, url, or data[0].url)."
+            )
+        return GenerationResult(
+            output_uri=str(output_uri),
+            provider=self.provider_name,
+            metadata={"endpoint": "configured"},
+        )
+
+
+def _response_output_uri(data: object) -> str | None:
+    if isinstance(data, str):
+        return data
+    if not isinstance(data, dict):
+        return None
+    for key in ("output_uri", "video_uri", "url", "output"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if isinstance(value, dict):
+            nested = value.get("url") or value.get("uri")
+            if isinstance(nested, str) and nested.strip():
+                return nested.strip()
+    data_items = data.get("data")
+    if isinstance(data_items, list):
+        for item in data_items:
+            if isinstance(item, dict):
+                for key in ("url", "uri", "video_url"):
+                    value = item.get(key)
+                    if isinstance(value, str) and value.strip():
+                        return value.strip()
+    return None
 
 
 class GenerationRouter:
