@@ -51,3 +51,32 @@ if __name__ == "__main__":
     ast.parse(script_file.read_text(encoding="utf-8"), filename=script_file.name)
     result = build_ai_capabilities_knowledge()
     print(json.dumps(result, ensure_ascii=False))
+
+def record_external_ai_lesson(
+    source_ai: str,
+    topic: str,
+    takeaway: str,
+    verification_required: bool = True,
+    out_path: str = "learned_ai_capabilities.json",
+) -> dict:
+    """Ingests a structured lesson learned from another AI tool locally."""
+    path = pathlib.Path(out_path)
+    if path.exists():
+        data = json.loads(path.read_text(encoding="utf-8"))
+    else:
+        data = {}
+
+    lessons = data.setdefault("ingested_lessons_from_other_ais", [])
+    entry = {
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "source_ai": source_ai.strip(),
+        "topic": topic.strip(),
+        "takeaway": takeaway.strip(),
+        "local_verification_required": bool(verification_required),
+        "mode": "local_structured_ingestion",
+    }
+    lessons.append(entry)
+    data["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"saved_to": str(path.resolve()), "lessons_count": len(lessons), "status": "ingested_locally"}
