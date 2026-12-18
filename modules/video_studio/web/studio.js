@@ -87,13 +87,16 @@ function renderAssets() {
   target.innerHTML = state.assets.map((asset) => {
     const name = asset.metadata?.name || asset.asset_id;
     const icon = asset.kind === "character" ? "◉" : asset.kind === "location" ? "⌖" : "✳";
-    const avatar = asset.metadata?.mime_type
+    const views = Object.entries(asset.views || {});
+    const avatar = views.length
+      ? `<div class="asset-view-list">${views.map(([view]) => `<img class="asset-image" src="/api/assets/${encodeURIComponent(asset.asset_id)}/view/${encodeURIComponent(view)}" alt="${esc(view)} reference" title="${esc(view)}" />`).join("")}</div>`
+      : asset.metadata?.mime_type
       ? `<img class="asset-image" src="/api/assets/${encodeURIComponent(asset.asset_id)}/image" alt="" />`
       : `<div class="asset-avatar">${icon}</div>`;
     return `<article class="asset-card" data-role="${esc(asset.kind)}">
       ${avatar}
       <div><div class="asset-name" title="${esc(asset.metadata?.description || name)}">${esc(name)}</div>
-        <div class="asset-kind">${esc(asset.kind)} · v${asset.version}</div></div>
+        <div class="asset-kind">${esc(asset.kind)} · v${asset.version}${views.length ? ` · ${views.length} views` : ""}</div></div>
       <button class="asset-delete" data-delete-asset="${esc(asset.asset_id)}" aria-label="Delete ${esc(name)}">×</button>
     </article>`;
   }).join("");
@@ -123,7 +126,11 @@ function renderStyle() {
   $("#transition").value = style.transition;
   $("#shake").value = style.camera_shake;
   $("#dof").value = style.depth_of_field;
-  for (const id of ["contrast", "intensity", "grain", "brush", "motion-speed", "playback-speed", "shake", "dof"]) {
+  $("#motion-fps").value = String(style.motion_fps || 24);
+  $("#stroke-width").value = style.stroke_width || 0;
+  $("#cel-shading").checked = Boolean(style.cel_shading);
+  $("#screentone").value = style.screentone || 0;
+  for (const id of ["contrast", "intensity", "grain", "brush", "motion-speed", "playback-speed", "shake", "dof", "screentone"]) {
     const element = $(`#${id}`);
     $(`#${id}-value`).value = element.value;
     $(`#${id}-value`).textContent = element.value;
@@ -163,6 +170,14 @@ function renderProviders() {
   $("#route-references").value = routing.references_to_video || routing.default || "mock";
   $("#route-video").value = routing.video_to_video || routing.default || "mock";
   $("#route-extend").value = routing.extend || routing.default || "mock";
+  const activeProfile = state.capability_profiles?.[routing.default || videoProvider];
+  const modeNames = ["text_to_video", "frames_to_video", "references_to_video", "video_to_video", "extend"];
+  $("#capability-status").textContent = activeProfile
+    ? modeNames.map((mode) => {
+      const capability = activeProfile.modes[mode];
+      return `${capability.label}: ${capability.status.replaceAll("_", " ")} — ${capability.note}`;
+    }).join(" · ")
+    : "Capability status unavailable.";
 }
 
 function renderScenes() {
@@ -184,7 +199,13 @@ function shotMarkup(shot, index, assets) {
     return `<option value="${esc(asset.asset_id)}"${checked}>${esc(name)}</option>`;
   }).join("");
   const modes = ["text_to_video", "frames_to_video", "references_to_video", "video_to_video", "extend"];
-  const modeOptions = modes.map((mode) => `<option value="${mode}"${shot.mode === mode ? " selected" : ""}>${mode.replaceAll("_", " ")}</option>`).join("");
+  const routeSettings = state.project.provider_settings?.routing || {};
+  const modeOptions = modes.map((mode) => {
+    const selectedProvider = routeSettings[mode] || routeSettings.default || state.project.provider_settings?.video || "mock";
+    const capability = state.capability_profiles?.[selectedProvider]?.modes?.[mode];
+    const stateLabel = capability?.status?.replaceAll("_", " ") || "status unknown";
+    return `<option value="${mode}"${shot.mode === mode ? " selected" : ""}>${mode.replaceAll("_", " ")} · ${esc(stateLabel)}</option>`;
+  }).join("");
   const preview = shot.output_uri && !shot.output_uri.startsWith("mock://")
     ? `<video class="shot-preview-video" controls preload="none" src="/api/shots/${encodeURIComponent(shot.shot_id)}/preview"></video>`
     : `<div class="shot-preview"><span>${esc(shot.prompt.slice(0, 90))}</span><span class="preview-tag">${shot.output_uri ? "MOCK URI" : "STORYBOARD"}</span></div>`;
@@ -217,7 +238,7 @@ function shotMarkup(shot, index, assets) {
       </div>
       ${shot.variants?.length ? `<details class="shot-variants"><summary>Compare ${shot.variants.length} previous variant${shot.variants.length === 1 ? "" : "s"}</summary>
         <div class="variant-row"><b>Current</b><span>${esc(shot.prompt)}</span></div>
-        ${shot.variants.map((variant, variantIndex) => `<div class="variant-row"><b>v${variantIndex + 1}</b><span>${esc(variant.prompt)}</span><button data-restore-variant="${variantIndex}">Restore prompt</button></div>`).join("")}</details>` : ""}
+        ${shot.variants.map((variant, variantIndex) => `<div class="variant-row"><b>v${variantIndex + 1}</b><span>${esc(variant.prompt)}<small>${esc(variant.status || "draft")} · ${esc(variant.mode || "text_to_video")} · ${variant.audio_cues?.length || 0} audio cues · ${variant.asset_refs?.length || 0} references</small></span><button data-restore-variant="${variantIndex}">Restore full state</button></div>`).join("")}</details>` : ""}
     </div>
     ${continuity.length ? `<div class="continuity-warning" role="alert"><strong>Continuity guard</strong><span>${continuity.map(esc).join(" · ")}</span></div>` : ""}
     ${shot.errors?.length ? `<div class="muted" role="alert">${shot.errors.map((e) => esc(e.message)).join(" · ")}</div>` : ""}
@@ -226,6 +247,11 @@ function shotMarkup(shot, index, assets) {
 
 function renderAudio() {
   const cues = state.project.timeline.audio_cues;
+  const shots = state.project.scenes.flatMap((scene) => scene.shots);
+  const shotChoices = '<option value="">Auto by timeline timing</option>' + shots
+    .map((shot) => `<option value="${esc(shot.shot_id)}">${esc(shot.shot_id)} · ${esc(shot.prompt.slice(0, 35))}</option>`)
+    .join("");
+  $("#audio-shot").innerHTML = shotChoices;
   const source = $("#audio-source");
   const assetChoices = '<option value="">No attached media</option>' + state.assets
     .filter((asset) => ["dialogue", "voiceover", "sfx", "music"].includes(asset.kind))
@@ -237,10 +263,12 @@ function renderAudio() {
       <select class="audio-edit-kind" aria-label="Audio cue type">${["dialogue", "voiceover", "sfx", "music"].map((kind) => `<option${cue.kind === kind ? " selected" : ""}>${kind}</option>`).join("")}</select>
       <input class="audio-edit-text" aria-label="Audio cue label" value="${esc(cue.text || "")}" placeholder="Cue label" />
       <select class="audio-edit-asset" aria-label="Audio source">${assetChoices.replace(`value="${esc(cue.asset_id || "")}"`, `value="${esc(cue.asset_id || "")}" selected`)}</select>
+      <select class="audio-edit-shot" aria-label="Linked shot">${shotChoices.replace(`value="${esc(cue.shot_id || "")}"`, `value="${esc(cue.shot_id || "")}" selected`)}</select>
       <input class="audio-edit-start" aria-label="Start seconds" type="number" min="0" step="0.1" value="${Number(cue.start_sec)}" />
       <input class="audio-edit-offset" aria-label="Offset seconds" type="number" min="0" step="0.1" value="${Number(cue.offset_sec)}" />
       <input class="audio-edit-duration" aria-label="Duration seconds" type="number" min="0.1" step="0.1" value="${cue.duration_sec ?? ""}" placeholder="Auto" />
       <input class="audio-edit-gain" aria-label="Gain in dB" type="number" step="0.5" value="${Number(cue.gain_db)}" />
+      ${["dialogue", "voiceover", "music"].includes(cue.kind) && cue.text && !cue.asset_id ? `<button class="small-button" data-generate-audio="${esc(cue.cue_id)}">Generate local audio</button>` : ""}
       <button class="small-button" data-save-audio>Save</button>
       <button class="audio-delete" data-delete-audio="${esc(cue.cue_id)}" aria-label="Delete audio cue">×</button>
     </div>`).join("") || '<div class="muted">Dialogue, voiceover, effects and music cues will appear here.</div>';
@@ -288,31 +316,38 @@ $("#scenario-form").addEventListener("submit", async (event) => {
       source_type: sourceType,
       title: $("#scenario-title").value || null,
     };
-    if (sourceType === "image") {
+    if (sourceType === "image" || sourceType === "ollama") {
       const image = $("#scenario-image").files[0];
-      if (!image) throw new Error("Choose a reference image.");
-      if (image.size > 5_000_000) throw new Error("Reference image must be 5 MB or smaller.");
-      body.mime_type = image.type;
-      body.data_base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(",", 2)[1]);
-        reader.onerror = () => reject(new Error("Could not read the selected image."));
-        reader.readAsDataURL(image);
-      });
-      body.scenario = $("#scenario-text").value || "Extend this reference image into a cinematic sequence.";
+      if (sourceType === "image" && !image) throw new Error("Choose a reference image.");
+      if (image) {
+        if (image.size > 5_000_000) throw new Error("Reference image must be 5 MB or smaller.");
+        body.mime_type = image.type;
+        body.data_base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",", 2)[1]);
+          reader.onerror = () => reject(new Error("Could not read the selected image."));
+          reader.readAsDataURL(image);
+        });
+      }
+      if (sourceType === "image") {
+        body.scenario = $("#scenario-text").value || "Extend this reference image into a cinematic sequence.";
+      }
     }
-    const result = await mutate("/api/project", "POST", body);
+    const endpoint = sourceType === "ollama" ? "/api/director/generate" : "/api/project";
+    const result = await mutate(endpoint, "POST", body);
     $("#scenario-editor").classList.add("hidden");
     notify(`Scenario created · ${result.build.generated.length} shots generated`);
-  } catch {}
+  } catch (error) { notify(error.message, true); }
   finally { setBusy(false); }
 });
 
 $("#scenario-format").addEventListener("change", () => {
   const imageMode = $("#scenario-format").value === "image";
-  $("#scenario-image-wrap").classList.toggle("hidden", !imageMode);
+  const ollamaMode = $("#scenario-format").value === "ollama";
+  $("#scenario-image-wrap").classList.toggle("hidden", !imageMode && !ollamaMode);
   $("#scenario-text").classList.toggle("hidden", imageMode);
-  $("#scenario-submit").textContent = imageMode ? "Create from image" : "Create & generate";
+  $("#scenario-image-wrap").firstChild.textContent = ollamaMode ? "Optional vision reference" : "Reference image";
+  $("#scenario-submit").textContent = imageMode ? "Create from image" : ollamaMode ? "Write with Ollama" : "Create & generate";
 });
 
 $("#add-asset-toggle").addEventListener("click", () => {
@@ -323,26 +358,30 @@ $("#asset-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const formData = new FormData(event.currentTarget);
   const form = Object.fromEntries(formData);
-  const image = formData.get("image");
-  if (image?.size) {
-    if (image.size > 5_000_000) {
-      notify("Reference images must be 5 MB or smaller", true);
-      return;
-    }
-    form.mime_type = image.type;
-    form.data_base64 = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result).split(",", 2)[1]);
-      reader.onerror = () => reject(new Error("Could not read the selected image."));
-      reader.readAsDataURL(image);
-    });
-  }
-  delete form.image;
   try {
+    const views = {};
+    const mimeTypes = {};
+    for (const name of ["front", "side", "expressions", "outfits"]) {
+      const image = formData.get(`image_${name}`);
+      delete form[`image_${name}`];
+      if (!image?.size) continue;
+      if (image.size > 5_000_000) throw new Error("Each reference image must be 5 MB or smaller.");
+      views[name] = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",", 2)[1]);
+        reader.onerror = () => reject(new Error(`Could not read the ${name} reference image.`));
+        reader.readAsDataURL(image);
+      });
+      mimeTypes[name] = image.type;
+    }
+    if (Object.keys(views).length) {
+      form.views_base64 = views;
+      form.view_mime_types = mimeTypes;
+    }
     await mutate("/api/assets", "POST", form);
     event.currentTarget.reset();
     $("#asset-form-wrap").classList.add("hidden");
-  } catch {}
+  } catch (error) { notify(error.message, true); }
 });
 
 sceneList.addEventListener("click", async (event) => {
@@ -419,6 +458,7 @@ $("#audio-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.currentTarget));
   if (!data.asset_id) data.asset_id = null;
+  if (!data.shot_id) data.shot_id = null;
   for (const key of ["start_sec", "offset_sec", "duration_sec", "gain_db"]) {
     data[key] = data[key] === "" ? null : Number(data[key]);
   }
@@ -432,6 +472,15 @@ $("#audio-form").addEventListener("submit", async (event) => {
   } catch {}
 });
 $("#audio-tracks").addEventListener("click", async (event) => {
+  const generate = event.target.closest("[data-generate-audio]");
+  if (generate) {
+    setBusy(true);
+    try {
+      await mutate(`/api/audio/${encodeURIComponent(generate.dataset.generateAudio)}/generate`, "POST", {});
+    } catch {}
+    finally { setBusy(false); }
+    return;
+  }
   const save = event.target.closest("[data-save-audio]");
   if (save) {
     const row = save.closest("[data-audio-id]");
@@ -444,6 +493,7 @@ $("#audio-tracks").addEventListener("click", async (event) => {
         kind: row.querySelector(".audio-edit-kind").value,
         text: row.querySelector(".audio-edit-text").value,
         asset_id: row.querySelector(".audio-edit-asset").value || null,
+        shot_id: row.querySelector(".audio-edit-shot").value || null,
         start_sec: number(".audio-edit-start"),
         offset_sec: number(".audio-edit-offset"),
         duration_sec: number(".audio-edit-duration"),
@@ -508,11 +558,12 @@ $("#validate-button").addEventListener("click", async () => {
 $("#generate-all").addEventListener("click", async () => {
   setBusy(true);
   try {
-    const result = await mutate("/api/project/build", "POST", {});
-    notify(
-      `Generation complete · ${result.build.generated.length} generated`,
-      result.build.failed.length > 0,
-    );
+    const result = await mutate("/api/project/produce", "POST", {});
+    const buildSummary = `${result.build.generated.length} generated, ${result.build.failed.length} failed`;
+    const renderSummary = result.render.ok && !result.render.dry_run
+      ? `Final video ready: ${result.render.output_path}`
+      : `Render plan ready · ${result.render.reason || "media or FFmpeg required"}`;
+    notify(`${buildSummary} · ${renderSummary}`, result.build.failed.length > 0);
   } catch {}
   finally { setBusy(false); }
 });
@@ -529,13 +580,17 @@ $("#style-preset").addEventListener("change", () => {
   $("#intensity").value = preset.visual_intensity;
   $("#grain").value = preset.grain || 0;
   $("#brush").value = preset.brush_strength || 0;
+  $("#motion-fps").value = String(preset.motion_fps || 24);
+  $("#stroke-width").value = preset.stroke_width || 0;
+  $("#cel-shading").checked = Boolean(preset.cel_shading);
+  $("#screentone").value = preset.screentone || 0;
   $("#camera-motion").value = preset.camera_motion;
   $("#transition").value = preset.transition;
-  for (const id of ["contrast", "intensity", "grain", "brush"]) {
+  for (const id of ["contrast", "intensity", "grain", "brush", "screentone"]) {
     $(`#${id}-value`).textContent = $(`#${id}`).value;
   }
 });
-for (const id of ["contrast", "intensity", "grain", "brush", "motion-speed", "playback-speed", "shake", "dof"]) {
+for (const id of ["contrast", "intensity", "grain", "brush", "motion-speed", "playback-speed", "shake", "dof", "screentone"]) {
   $(`#${id}`).addEventListener("input", (event) => {
     $(`#${id}-value`).textContent = event.target.value;
   });
@@ -545,7 +600,10 @@ $("#style-form").addEventListener("submit", async (event) => {
   const data = Object.fromEntries(new FormData(event.currentTarget));
   data.name = $("#style-custom-name").value.trim() || data.name;
   data.palette = data.palette.split(",").map((color) => color.trim()).filter(Boolean);
-  for (const key of ["contrast", "visual_intensity", "grain", "brush_strength", "motion_speed", "playback_speed", "camera_shake", "depth_of_field"]) {
+  data.motion_fps = Number(data.motion_fps);
+  data.stroke_width = Number(data.stroke_width);
+  data.cel_shading = $("#cel-shading").checked;
+  for (const key of ["contrast", "visual_intensity", "grain", "brush_strength", "motion_speed", "playback_speed", "camera_shake", "depth_of_field", "screentone"]) {
     data[key] = Number(data[key]);
   }
   try { await mutate("/api/style", "POST", data); }
@@ -564,6 +622,33 @@ $("#provider-form").addEventListener("submit", async (event) => {
   };
   try { await mutate("/api/providers", "POST", data); }
   catch {}
+});
+
+$("#health-check").addEventListener("click", async () => {
+  const target = $("#health-status");
+  target.textContent = "Checking local services…";
+  try {
+    const health = await request("/api/health");
+    const labels = {
+      ollama: health.ollama.status === "online"
+        ? `Ollama online · ${health.ollama.model}${health.ollama.model_available ? "" : " (model missing)"}`
+        : "Ollama offline",
+      comfyui: health.comfyui.status === "online"
+        ? `ComfyUI online${health.comfyui.workflow_configured ? "" : " · workflow not set"}${health.comfyui.input_mapping_configured ? "" : " · input mapping not set"}`
+        : "ComfyUI offline",
+      ffmpeg: health.ffmpeg.status === "installed" ? "FFmpeg installed" : "FFmpeg missing",
+      tts: health.tts.status === "ready" ? "TTS ready" : `TTS ${health.tts.status}`,
+      music: health.music.status === "ready" ? "Music service ready" : `Music ${health.music.status}`,
+    };
+    target.textContent = Object.values(labels).join(" · ");
+    target.classList.toggle(
+      "health-warning",
+      Object.values(labels).some((item) => /offline|missing|not set|unreachable/.test(item)),
+    );
+  } catch (error) {
+    target.textContent = error.message;
+    target.classList.add("health-warning");
+  }
 });
 
 $("#run-render").addEventListener("click", async () => {

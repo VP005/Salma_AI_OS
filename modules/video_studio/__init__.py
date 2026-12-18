@@ -3,6 +3,7 @@
 from .models import (
     AssetRef,
     AudioCue,
+    CapabilityProfile,
     ProjectSpec,
     Scene,
     Shot,
@@ -13,6 +14,7 @@ from .models import (
 __all__ = [
     "AssetRef",
     "AudioCue",
+    "CapabilityProfile",
     "ProjectSpec",
     "Scene",
     "Shot",

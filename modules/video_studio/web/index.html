@@ -55,7 +55,10 @@
               <label>Type<select name="role"><option value="character">Character</option><option value="location">Location</option><option value="style">Style reference</option><option value="dialogue">Dialogue audio</option><option value="voiceover">Voiceover audio</option><option value="sfx">Sound effect</option><option value="music">Music</option></select></label>
               <label>Description<input name="description" placeholder="Visual details or reference" /></label>
               <label>Media path / URL<input name="uri" placeholder="Local audio path or reference URL" /></label>
-              <label>Reference image<input name="image" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+              <label>Front reference<input name="image_front" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+              <label>Side reference<input name="image_side" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+              <label>Expressions reference<input name="image_expressions" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+              <label>Outfits reference<input name="image_outfits" type="file" accept="image/png,image/jpeg,image/webp" /></label>
               <button class="button button-primary" type="submit">Add to library</button>
             </form>
           </div>
@@ -79,25 +82,32 @@
               <label>Transition<select name="transition" id="transition"><option>cut</option><option>dissolve</option><option>wipe</option><option>whip</option><option>glitch</option></select></label>
               <div class="range-control"><label for="shake">Camera shake <output id="shake-value"></output></label><input id="shake" name="camera_shake" type="range" min="0" max="1" step="0.05" /></div>
               <div class="range-control"><label for="dof">Depth of field <output id="dof-value"></output></label><input id="dof" name="depth_of_field" type="range" min="0" max="1" step="0.05" /></div>
+              <label>Motion / animation FPS<select name="motion_fps" id="motion-fps"><option>8</option><option>12</option><option>15</option><option>24</option><option>25</option><option>30</option><option>60</option></select></label>
+              <label>Ink stroke width<input id="stroke-width" name="stroke_width" type="number" min="0" max="20" step="0.25" /></label>
+              <label class="check-control"><input id="cel-shading" type="checkbox" /> Cel shading</label>
+              <div class="range-control"><label for="screentone">Manga screentone <output id="screentone-value"></output></label><input id="screentone" name="screentone" type="range" min="0" max="1" step="0.05" /></div>
               <button class="button button-quiet" type="submit">Save visual direction</button>
             </form>
           </section>
           <section class="sidebar-settings provider-settings">
             <div class="settings-heading"><span class="eyebrow">PROVIDERS</span><strong>Generation settings</strong></div>
             <form id="provider-form" class="style-form">
-              <label>Video<select name="video" id="video-provider"><option value="mock">Deterministic mock</option><option value="dry_run">Dry run</option><option value="kling">Kling · template</option><option value="wan">Wan / One2.2 · template</option><option value="veo">Veo / Flow · template</option><option value="local">Local model · template</option></select></label>
+              <label>Video<select name="video" id="video-provider"><option value="mock">Deterministic mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI · local</option><option value="kling">Kling · template</option><option value="wan">Wan / One2.2 · template</option><option value="veo">Veo / Flow · template</option><option value="local">Local model · template</option></select></label>
               <details class="routing-panel">
                 <summary>Per-shot provider routing</summary>
-                <label>Default<select id="route-default" name="route_default"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>Text-to-video<select id="route-text" name="route_text"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>Frames-to-video<select id="route-frames" name="route_frames"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>References-to-video<select id="route-references" name="route_references"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>Video-to-video<select id="route-video" name="route_video"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
-                <label>Extend<select id="route-extend" name="route_extend"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Default<select id="route-default"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Text-to-video<select id="route-text"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Frames-to-video<select id="route-frames"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>References-to-video<select id="route-references"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Video-to-video<select id="route-video"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
+                <label>Extend<select id="route-extend"><option value="mock">Mock</option><option value="dry_run">Dry run</option><option value="comfyui">ComfyUI</option><option value="kling">Kling</option><option value="wan">Wan</option><option value="veo">Veo</option><option value="local">Local</option></select></label>
               </details>
               <label>Image<select name="image" id="image-provider"><option value="mock">Mock / references</option><option value="dry_run">Dry run</option><option value="kling">Kling · template</option><option value="wan">Wan / One2.2 · template</option><option value="local">Local model · template</option></select></label>
               <label>Audio<select name="audio" id="audio-provider"><option value="mock">Cue planning</option><option value="dry_run">Dry run</option><option value="audio_local">Local audio · template</option><option value="local">Local model · template</option></select></label>
-              <p id="provider-note" class="muted">Mock generation is local and deterministic. External templates require a provider adapter and environment credentials.</p>
+              <p id="provider-note" class="muted">Mock generation is local and deterministic. Configure local services with environment variables.</p>
+              <div id="capability-status" class="capability-status" aria-live="polite"></div>
+              <button id="health-check" class="button button-quiet" type="button">Check local services</button>
+              <div id="health-status" class="health-status muted" aria-live="polite">Local service status has not been checked.</div>
               <button class="button button-quiet" type="submit">Save providers</button>
             </form>
           </section>
@@ -115,7 +125,7 @@
                 <div class="scenario-toolbar">
                   <div><strong>Start from a scenario</strong><span>Markdown headings or a ProjectSpec JSON document</span></div>
                   <div class="scenario-actions">
-                    <select id="scenario-format" aria-label="Scenario format"><option value="markdown">Markdown screenplay</option><option value="json">Project JSON</option><option value="image">One reference image</option></select>
+                    <select id="scenario-format" aria-label="Scenario format"><option value="markdown">Markdown screenplay</option><option value="json">Project JSON</option><option value="image">One reference image</option><option value="ollama">Develop idea with Ollama</option></select>
                     <button class="button button-primary" type="submit" id="scenario-submit">Create &amp; generate</button>
                   </div>
                 </div>
@@ -126,7 +136,7 @@
             </div>
             <div class="story-meta">
               <div class="story-count"><span id="shot-count">0</span> SHOTS <span class="meta-divider">·</span> <span id="done-count">0</span> READY</div>
-              <div class="story-tools"><span class="provider-badge"><i></i> <span id="provider-badge-text">MOCK ENGINE</span></span><button id="generate-all" class="small-button regen">Generate all</button><button id="validate-button" class="text-button">Check project</button></div>
+              <div class="story-tools"><span class="provider-badge"><i></i> <span id="provider-badge-text">MOCK ENGINE</span></span><a class="small-button" href="/api/storyboard/download">Export storyboard / manga</a><button id="generate-all" class="small-button regen">Generate full film</button><button id="validate-button" class="text-button">Check project</button></div>
             </div>
             <div id="scene-list" class="scene-list"></div>
             <div id="empty-state" class="empty-state">
@@ -149,6 +159,7 @@
               <label>Duration (s)<input name="duration_sec" type="number" min="0.1" step="0.1" placeholder="Auto" /></label>
               <label>Gain (dB)<input name="gain_db" type="number" step="0.5" value="0" required /></label>
               <label>Source asset<select name="asset_id" id="audio-source"><option value="">No attached media</option></select></label>
+              <label>Linked shot<select name="shot_id" id="audio-shot"><option value="">Auto by timeline timing</option></select></label>
               <button class="button button-primary" type="submit">Add cue</button>
             </form>
             <div id="audio-tracks" class="audio-tracks"></div>

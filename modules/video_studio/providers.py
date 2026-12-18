@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Protocol
 from urllib.error import HTTPError, URLError
@@ -19,11 +20,13 @@ class GenerationRequest:
     mode: str
     duration_sec: float
     asset_refs: list[str] = field(default_factory=list)
+    asset_uris: list[str] = field(default_factory=list)
     input_frames: list[str] = field(default_factory=list)
     start_frame: str | None = None
     end_frame: str | None = None
     source_video: str | None = None
     parameters: dict[str, object] = field(default_factory=dict)
+    job_id: str | None = None
 
 
 @dataclass
@@ -63,6 +66,7 @@ class MockVideoProvider:
                 request.mode,
                 str(request.duration_sec),
                 *request.asset_refs,
+                *request.asset_uris,
                 *request.input_frames,
                 request.start_frame or "",
                 request.end_frame or "",
@@ -102,12 +106,22 @@ class HTTPVideoProvider:
         provider_name: str,
         endpoint_env: str,
         api_key_env: str,
-        timeout: int = 300,
+        timeout: float = 300,
+        retries: int = 2,
+        retry_backoff: float = 0.5,
     ) -> None:
         self.provider_name = provider_name
         self.endpoint_env = endpoint_env
         self.api_key_env = api_key_env
-        self.timeout = timeout
+        self.timeout = float(os.environ.get("SALMA_HTTP_PROVIDER_TIMEOUT", timeout))
+        self.retries = max(
+            0,
+            int(os.environ.get("SALMA_HTTP_PROVIDER_RETRIES", retries)),
+        )
+        self.retry_backoff = max(
+            0.0,
+            float(os.environ.get("SALMA_HTTP_PROVIDER_RETRY_BACKOFF", retry_backoff)),
+        )
 
     def generate(self, request: GenerationRequest) -> GenerationResult:
         endpoint = os.environ.get(self.endpoint_env, "").strip()
@@ -121,6 +135,7 @@ class HTTPVideoProvider:
             "mode": request.mode,
             "duration": request.duration_sec,
             "assets": request.asset_refs,
+            "asset_uris": request.asset_uris,
             "input_frames": request.input_frames,
             "start_frame": request.start_frame,
             "end_frame": request.end_frame,
@@ -137,18 +152,35 @@ class HTTPVideoProvider:
             headers=headers,
             method="POST",
         )
-        try:
-            with urlopen(http_request, timeout=self.timeout) as response:
-                response_data = json.loads(response.read().decode("utf-8"))
-        except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace").strip()
+        for attempt in range(self.retries + 1):
+            try:
+                with urlopen(http_request, timeout=self.timeout) as response:
+                    response_data = json.loads(response.read().decode("utf-8"))
+                break
+            except HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace").strip()
+                if exc.code not in {408, 425, 429, 500, 502, 503, 504} or attempt == self.retries:
+                    raise RuntimeError(
+                        f"{self.provider_name} returned HTTP {exc.code}: "
+                        f"{detail or exc.reason}"
+                    ) from exc
+                last_error: Exception = exc
+            except (URLError, TimeoutError) as exc:
+                if attempt == self.retries:
+                    raise RuntimeError(
+                        f"{self.provider_name} endpoint could not be reached "
+                        f"after {attempt + 1} attempts: {exc}"
+                    ) from exc
+                last_error = exc
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(
+                    f"{self.provider_name} returned invalid JSON: {exc}"
+                ) from exc
+            time.sleep(self.retry_backoff * (2**attempt))
+        else:
             raise RuntimeError(
-                f"{self.provider_name} returned HTTP {exc.code}: {detail or exc.reason}"
-            ) from exc
-        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise RuntimeError(
-                f"{self.provider_name} endpoint could not be reached: {exc}"
-            ) from exc
+                f"{self.provider_name} endpoint failed after retries: {last_error}"
+            )
 
         output_uri = _response_output_uri(response_data)
         if not output_uri:

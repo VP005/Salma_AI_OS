@@ -30,6 +30,7 @@ class AssetRef:
     uri: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     tags: list[str] = field(default_factory=list)
+    views: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.asset_id.strip() or not self.kind.strip():
@@ -48,6 +49,7 @@ class AudioCue:
     offset_sec: float = 0.0
     gain_db: float = 0.0
     text: str | None = None
+    shot_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in AUDIO_KINDS:
@@ -125,6 +127,10 @@ class StyleSpec:
     playback_speed: float = 1.0
     camera_shake: float = 0.0
     depth_of_field: float = 0.5
+    motion_fps: int = 24
+    stroke_width: float = 0.0
+    cel_shading: bool = False
+    screentone: float = 0.0
 
     def __post_init__(self) -> None:
         numeric_values = (
@@ -136,15 +142,28 @@ class StyleSpec:
             self.grain,
             self.camera_shake,
             self.depth_of_field,
+            self.stroke_width,
+            self.screentone,
         )
         if not all(isfinite(value) for value in numeric_values):
             raise ValueError("Style parameters must be finite numbers.")
         if self.contrast <= 0 or self.motion_speed <= 0 or self.playback_speed <= 0:
             raise ValueError("Contrast and motion/playback speeds must be positive.")
-        for field_name in ("visual_intensity", "brush_strength", "grain", "camera_shake", "depth_of_field"):
+        for field_name in (
+            "visual_intensity",
+            "brush_strength",
+            "grain",
+            "camera_shake",
+            "depth_of_field",
+            "screentone",
+        ):
             value = getattr(self, field_name)
             if not 0 <= value <= 1:
                 raise ValueError(f"{field_name} must be between 0 and 1.")
+        if self.stroke_width < 0:
+            raise ValueError("stroke_width must be non-negative.")
+        if self.motion_fps not in {8, 12, 15, 24, 25, 30, 60}:
+            raise ValueError("motion_fps must be 8, 12, 15, 24, 25, 30, or 60.")
         if not all(
             isinstance(color, str) and color.startswith("#") and len(color) in {4, 7}
             for color in self.palette
@@ -167,6 +186,18 @@ class Timeline:
             raise ValueError("Timeline FPS must be 24, 25, 30, or 60.")
         if self.upscale not in {None, "2x", "4x"}:
             raise ValueError("Upscale must be 2x, 4x, or disabled.")
+
+
+@dataclass
+class CapabilityProfile:
+    provider_id: str
+    label: str
+    active: bool
+    modes: dict[str, dict[str, str]]
+    features: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 @dataclass
@@ -230,6 +261,10 @@ class ProjectSpec:
                 errors.append(
                     f"Audio cue {cue.cue_id} references missing asset "
                     f"{cue.asset_id}."
+                )
+            if cue.shot_id and cue.shot_id not in shot_ids:
+                errors.append(
+                    f"Audio cue {cue.cue_id} references missing shot {cue.shot_id}."
                 )
         missing_style_assets = set(self.style.asset_refs) - asset_ids
         if missing_style_assets:

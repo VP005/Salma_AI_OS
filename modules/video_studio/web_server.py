@@ -7,13 +7,16 @@ import mimetypes
 import os
 import threading
 import webbrowser
+import shutil
 from http import HTTPStatus
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
 from .assets import AssetsRegistry
+from .capabilities import capability_profiles
 from .director import DirectorAgent
 from .models import AssetRef, AudioCue, ProjectSpec, StyleSpec, Timeline, new_id
 from .project_io import load_project, save_project
@@ -26,8 +29,14 @@ from .providers import (
     UnavailableVideoProvider,
 )
 from .continuity import ContinuityGuard
+from .local_adapters import (
+    ComfyUIVideoProvider,
+    LocalAudioGenerator,
+    LocalServiceError,
+    OllamaDirector,
+)
 from .style_engine import STYLE_PRESETS, style_spec
-from .timeline import TimelineAssembler, shot_variant_tree
+from .timeline import TimelineAssembler, shot_variant_tree, snapshot_shot_variant
 
 WEB_ROOT = Path(__file__).with_name("web")
 PROVIDER_TEMPLATES = {
@@ -57,6 +66,13 @@ PROVIDER_TEMPLATES = {
         "credential_env": "SALMA_LOCAL_VIDEO_ENDPOINT",
         "api_key_env": "SALMA_LOCAL_VIDEO_API_KEY",
         "endpoint_env": "SALMA_LOCAL_VIDEO_ENDPOINT",
+        "adapter_ready": False,
+    },
+    "comfyui": {
+        "label": "ComfyUI local",
+        "credential_env": "SALMA_COMFYUI_URL",
+        "api_key_env": "",
+        "endpoint_env": "SALMA_COMFYUI_URL",
         "adapter_ready": False,
     },
     "audio_local": {
@@ -93,6 +109,8 @@ class StudioApplication:
         self.assembler = TimelineAssembler(GenerationRouter(MockVideoProvider()))
         self._configure_video_provider()
         self.director = DirectorAgent()
+        self.ollama_director = OllamaDirector()
+        self.audio_generator = LocalAudioGenerator()
 
     def state(self) -> dict[str, Any]:
         with self.lock:
@@ -114,6 +132,10 @@ class StudioApplication:
                 "render_plan": self.assembler.export_plan(self.project),
                 "styles": dict(STYLE_PRESETS),
                 "provider_templates": self.provider_status(),
+                "capability_profiles": capability_profiles(
+                    self.provider_status(),
+                    self.project.provider_settings,
+                ),
             }
 
     def create_project(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -157,6 +179,42 @@ class StudioApplication:
                 shot.mode = "frames_to_video"
                 shot.start_frame = uri
                 shot.asset_refs = [asset.asset_id]
+            elif source_type == "ollama":
+                if not isinstance(scenario, str) or not scenario.strip():
+                    raise ValueError("A film idea is required for Ollama screenplay generation.")
+                image_base64 = data.get("data_base64")
+                if image_base64 and not isinstance(image_base64, str):
+                    raise ValueError("Image input must be base64 data.")
+                project = self.ollama_director.generate_project(
+                    scenario,
+                    image_base64=image_base64,
+                    title=title,
+                )
+                if image_base64:
+                    uri = self._save_image(
+                        image_base64,
+                        str(data.get("mime_type", "")),
+                    )
+                    asset = AssetRef(
+                        asset_id=new_id("asset"),
+                        kind="location",
+                        uri=uri,
+                        metadata={
+                            "name": "Ollama visual reference",
+                            "description": scenario.strip(),
+                            "mime_type": str(data.get("mime_type", "")),
+                            "uploaded": True,
+                        },
+                    )
+                    registry = AssetsRegistry.from_project(project)
+                    registry.add(asset)
+                    registry.bind("location", asset.asset_id)
+                    project.assets = registry.all_assets()
+                    project.asset_bindings = registry.bindings
+                    if project.all_shots():
+                        project.all_shots()[0].mode = "frames_to_video"
+                        project.all_shots()[0].start_frame = uri
+                        project.all_shots()[0].asset_refs = [asset.asset_id]
             elif source_type == "json":
                 if not isinstance(scenario, str) or not scenario.strip():
                     raise ValueError("Scenario text is required.")
@@ -168,7 +226,7 @@ class StudioApplication:
                     raise ValueError("Scenario text is required.")
                 project = self.director.from_markdown(scenario, title=title)
             else:
-                raise ValueError("source_type must be markdown, json, or image.")
+                raise ValueError("source_type must be markdown, json, image, or ollama.")
             if not project.all_shots():
                 raise ValueError("Scenario must contain at least one shot.")
             project.provider_settings = dict(self.project.provider_settings)
@@ -178,11 +236,84 @@ class StudioApplication:
             self._save()
             return {"state": self.state(), "build": report}
 
+    def health_check(self) -> dict[str, Any]:
+        ollama = self.ollama_director.health()
+        comfy = ComfyUIVideoProvider().health()
+        audio = self.audio_generator.health()
+        ffmpeg_path = shutil.which("ffmpeg")
+        return {
+            "ollama": ollama,
+            "comfyui": comfy,
+            "ffmpeg": {
+                "status": "installed" if ffmpeg_path else "not_installed",
+                "path": ffmpeg_path,
+            },
+            "tts": audio["tts"],
+            "music": audio["music"],
+        }
+
+    def generate_audio(self, cue_id: str) -> dict[str, Any]:
+        with self.lock:
+            cue = next(
+                (
+                    item
+                    for item in self.project.timeline.audio_cues
+                    if item.cue_id == cue_id
+                ),
+                None,
+            )
+            if cue is None:
+                raise KeyError(f"Audio cue not found: {cue_id}")
+            generated = self.audio_generator.generate(
+                cue.kind,
+                cue.text or "",
+                cue.cue_id,
+            )
+            asset = AssetRef(
+                asset_id=new_id("audio"),
+                kind=cue.kind,
+                uri=generated["uri"],
+                metadata={
+                    "name": cue.text or f"{cue.kind} audio",
+                    "mime_type": generated["mime_type"],
+                    "generated_locally": True,
+                },
+            )
+            self.project.assets.append(asset)
+            cue.asset_id = asset.asset_id
+            self._save()
+            return {"cue": cue.__dict__, "asset": asset.__dict__, "state": self.state()}
+
     def build_all(self) -> dict[str, Any]:
         with self.lock:
             report = self.assembler.build(self.project)
             self._save()
             return {"build": report, "state": self.state()}
+
+    def produce_film(self) -> dict[str, Any]:
+        with self.lock:
+            build = self.assembler.build(self.project)
+            self._save()
+            output_path = str(
+                self.project.export.get("output_path", "salma_video_output.mp4")
+            )
+            render = self.assembler.render(
+                self.project,
+                output_path=output_path,
+                dry_run=False,
+            )
+            self.project.export["last_render"] = {
+                "status": (
+                    "complete"
+                    if render["ok"] and not render["dry_run"]
+                    else render.get("reason", "render_plan_ready")
+                ),
+                "output_path": output_path,
+                "dry_run": render["dry_run"],
+                "ok": render["ok"],
+            }
+            self._save()
+            return {"build": build, "render": render, "state": self.state()}
 
     def add_asset(self, data: dict[str, Any]) -> dict[str, Any]:
         role = data.get("role", "character")
@@ -216,21 +347,52 @@ class StudioApplication:
                 "name": name.strip(),
                 "description": str(data.get("description", "")).strip(),
             }
+            views: dict[str, str] = {}
+            view_mime_types: dict[str, str] = {}
+            if data.get("views_base64"):
+                if role not in {"character", "location", "style"}:
+                    raise ValueError("Reference image views require a visual asset type.")
+                view_data = data["views_base64"]
+                if not isinstance(view_data, dict):
+                    raise ValueError("views_base64 must be an object.")
+                allowed_views = {"front", "side", "expressions", "outfits"}
+                unknown_views = set(view_data) - allowed_views
+                if unknown_views:
+                    raise ValueError(
+                        "Unsupported reference views: "
+                        + ", ".join(sorted(unknown_views))
+                    )
+                mime_types = data.get("view_mime_types", {})
+                if not isinstance(mime_types, dict):
+                    raise ValueError("view_mime_types must be an object.")
+                for view_name, encoded in view_data.items():
+                    mime_type = str(mime_types.get(view_name, ""))
+                    views[view_name] = self._save_image(str(encoded), mime_type)
+                    view_mime_types[view_name] = mime_type
+                uri = views.get("front") or next(iter(views.values()), uri)
+                metadata["view_mime_types"] = view_mime_types
+                metadata["uploaded"] = True
             if data.get("mime_type"):
                 metadata["mime_type"] = data["mime_type"]
             if data.get("data_base64"):
                 if role not in {"character", "location", "style"}:
                     raise ValueError("Reference image uploads require a visual asset type.")
+                if views:
+                    raise ValueError("Use either a single image or multi-view images, not both.")
                 uri = self._save_image(
                     data["data_base64"], str(data.get("mime_type", ""))
                 )
                 metadata["uploaded"] = True
+                views["front"] = uri
+                view_mime_types["front"] = str(data.get("mime_type", ""))
+                metadata["view_mime_types"] = view_mime_types
             asset = AssetRef(
                 asset_id=asset_id,
                 kind=role,
                 uri=uri,
                 metadata=metadata,
                 tags=[str(tag) for tag in data.get("tags", [])],
+                views=views,
             )
             registry = AssetsRegistry.from_project(self.project)
             asset = registry.add(asset)
@@ -256,7 +418,7 @@ class StudioApplication:
 
     def update_provider_settings(self, data: dict[str, Any]) -> dict[str, Any]:
         allowed_by_kind = {
-            "video": {"mock", "dry_run", "kling", "wan", "veo", "local"},
+            "video": {"mock", "dry_run", "kling", "wan", "veo", "local", "comfyui"},
             "image": {"mock", "dry_run", "kling", "wan", "local"},
             "audio": {"mock", "dry_run", "audio_local", "local"},
         }
@@ -295,6 +457,7 @@ class StudioApplication:
                     "wan",
                     "veo",
                     "local",
+                    "comfyui",
                 }
                 unknown_providers = set(routing.values()) - valid_providers
                 if unknown_providers:
@@ -323,6 +486,23 @@ class StudioApplication:
         }
         for key, template in PROVIDER_TEMPLATES.items():
             endpoint_env = template["endpoint_env"]
+            if key == "comfyui":
+                comfy = ComfyUIVideoProvider()
+                result[key] = {
+                    **template,
+                    "active": self.project.provider_settings.get("video") == key,
+                    "credential_present": False,
+                    "endpoint_present": bool(os.environ.get("SALMA_COMFYUI_URL")),
+                    "workflow_configured": comfy.workflow_path.is_file(),
+                    "input_mapping_configured": "prompt" in comfy.input_map,
+                    "modes": sorted(comfy.supported_modes),
+                    "adapter_ready": (
+                        comfy.workflow_path.is_file()
+                        and "prompt" in comfy.input_map
+                        and bool(comfy.supported_modes)
+                    ),
+                }
+                continue
             result[key] = {
                 **template,
                 "active": key in self.project.provider_settings.values(),
@@ -445,6 +625,8 @@ class StudioApplication:
             if variant_index < 0 or variant_index >= len(shot.variants):
                 raise KeyError("Shot variant not found.")
             snapshot = dict(shot.variants[variant_index])
+            audio_snapshot = snapshot.pop("audio_cues", [])
+            asset_snapshots = snapshot.pop("asset_snapshots", [])
             snapshot.pop("variants", None)
             snapshot.pop("shot_id", None)
             snapshot.pop("_variant_id", None)
@@ -452,24 +634,53 @@ class StudioApplication:
             candidate = type(shot)(shot_id=shot.shot_id, **snapshot)
             candidate.status = "needs_regen"
             candidate.errors = []
-            shot.variants.append(
-                {
-                    key: value
-                    for key, value in shot.__dict__.items()
-                    if key != "variants"
-                }
-            )
-            shot.prompt = candidate.prompt
-            shot.duration_sec = candidate.duration_sec
+            current_snapshot = snapshot_shot_variant(self.project, shot)
+            replaced_cue_ids = {
+                cue["cue_id"]
+                for cue in [*current_snapshot.get("audio_cues", []), *audio_snapshot]
+            }
+            restored_audio = [AudioCue(**cue) for cue in audio_snapshot]
+            conflicting_ids = {
+                cue.cue_id
+                for cue in restored_audio
+                if any(
+                    current.cue_id == cue.cue_id
+                    and current.cue_id not in replaced_cue_ids
+                    for current in self.project.timeline.audio_cues
+                )
+            }
+            if conflicting_ids:
+                raise ValueError(
+                    "Variant audio cue IDs conflict with current cues: "
+                    + ", ".join(sorted(conflicting_ids))
+                )
+            registry = AssetsRegistry.from_project(self.project)
+            for asset_data in asset_snapshots:
+                registry.add(AssetRef(**asset_data))
+            registry.apply_to_project(self.project)
+            shot.variants.append(current_snapshot)
+            self.project.timeline.audio_cues = [
+                cue
+                for cue in self.project.timeline.audio_cues
+                if cue.cue_id not in replaced_cue_ids
+            ] + restored_audio
+            for field_name in (
+                "prompt",
+                "duration_sec",
+                "mode",
+                "asset_refs",
+                "input_frames",
+                "start_frame",
+                "end_frame",
+                "source_video",
+                "generation_params",
+                "output_uri",
+                "job_id",
+                "batch_id",
+                "last_provider",
+            ):
+                setattr(shot, field_name, getattr(candidate, field_name))
             shot.status = candidate.status
-            shot.mode = candidate.mode
-            shot.asset_refs = candidate.asset_refs
-            shot.input_frames = candidate.input_frames
-            shot.start_frame = candidate.start_frame
-            shot.end_frame = candidate.end_frame
-            shot.source_video = candidate.source_video
-            shot.generation_params = candidate.generation_params
-            shot.output_uri = candidate.output_uri
             shot.errors = candidate.errors
             self._save()
             return {"shot": shot.__dict__, "state": self.state()}
@@ -503,6 +714,7 @@ class StudioApplication:
                 offset_sec=float(data.get("offset_sec", 0)),
                 gain_db=float(data.get("gain_db", 0)),
                 text=str(data.get("text", "")).strip() or None,
+                shot_id=str(data.get("shot_id", "")).strip() or None,
             )
             if cue.asset_id and not any(
                 asset.asset_id == cue.asset_id for asset in self.project.assets
@@ -532,6 +744,7 @@ class StudioApplication:
             "offset_sec",
             "gain_db",
             "text",
+            "shot_id",
         }
         unknown = set(data) - allowed
         if unknown:
@@ -587,6 +800,11 @@ class StudioApplication:
         for key, template in PROVIDER_TEMPLATES.items():
             if key == "audio_local":
                 continue
+            if key == "comfyui":
+                provider_map[key] = ComfyUIVideoProvider(
+                    on_job_submitted=self._on_comfy_job_submitted
+                )
+                continue
             endpoint_env = template["endpoint_env"]
             if os.environ.get(endpoint_env, "").strip():
                 provider_map[key] = HTTPVideoProvider(
@@ -614,6 +832,13 @@ class StudioApplication:
             self.assembler.router = per_shot
         else:
             self.assembler.router = GenerationRouter(default_provider)
+
+    def _on_comfy_job_submitted(self, job_id: str, request: Any) -> None:
+        with self.lock:
+            shot = self.project.find_shot(request.shot_id)
+            shot.job_id = job_id
+            shot.last_provider = "comfyui"
+            self._save()
 
     def _save_image(self, encoded: str, mime_type: str) -> str:
         if mime_type not in IMAGE_SIGNATURES:
@@ -648,12 +873,61 @@ class StudioApplication:
         save_project(self.project, self.project_path)
 
 
+def _storyboard_html(project: ProjectSpec) -> str:
+    scenes = []
+    for scene_index, scene in enumerate(project.scenes, 1):
+        shots = []
+        for shot_index, shot in enumerate(scene.shots, 1):
+            params = shot.generation_params
+            details = " · ".join(
+                escape(str(value))
+                for value in (
+                    params.get("camera_motion", project.style.camera_motion),
+                    params.get("lighting", project.style.lighting),
+                    params.get("color_grading", project.style.color_grading),
+                )
+                if value
+            )
+            shots.append(
+                f'<article class="panel"><header>Panel {shot_index:02d} · '
+                f'{escape(shot.status.replace("_", " "))} · '
+                f'{shot.duration_sec:g}s</header><p>{escape(shot.prompt)}</p>'
+                f'<small>{details}</small></article>'
+            )
+        scenes.append(
+            f'<section><h2>Chapter {scene_index:02d} · {escape(scene.title)}</h2>'
+            f'<p class="description">{escape(scene.description)}</p>'
+            f'<div class="grid">{"".join(shots)}</div></section>'
+        )
+    style_label = escape(project.style.name)
+    title = escape(project.title)
+    return (
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
+        f"<title>{title} — Storyboard</title><style>"
+        "body{font:15px/1.5 system-ui,sans-serif;max-width:1100px;margin:40px auto;"
+        "padding:0 24px;color:#191919}h1{font-size:30px}h2{border-bottom:2px solid "
+        "#222;padding-bottom:8px}section{margin:34px 0;break-inside:avoid}.description,"
+        "small{color:#555}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}"
+        ".panel{min-height:155px;border:2px solid #222;padding:14px;break-inside:avoid}"
+        ".panel header{font-size:12px;text-transform:uppercase;letter-spacing:.08em;"
+        "border-bottom:1px solid #aaa;padding-bottom:7px}.panel p{font-size:18px}"
+        "@media print{body{margin:12mm;max-width:none}.grid{grid-template-columns:repeat(2,1fr)}}"
+        "</style><body>"
+        f"<h1>{title}</h1><p>Style: {style_label} · "
+        f"{project.timeline.aspect_ratio} · {project.timeline.fps} fps</p>"
+        f'{"".join(scenes)}</body></html>'
+    )
+
+
 def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
     class StudioHandler(BaseHTTPRequestHandler):
         server_version = "SalmaVideoStudio/1.0"
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
+            if path == "/api/health":
+                self._json(HTTPStatus.OK, app.health_check())
+                return
             if path == "/api/state":
                 self._json(HTTPStatus.OK, app.state())
                 return
@@ -666,6 +940,43 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 return
             if path == "/api/render-plan":
                 self._json(HTTPStatus.OK, app.state()["render_plan"])
+                return
+            if path.startswith("/api/assets/") and "/view/" in path:
+                asset_part, view_name = path[len("/api/assets/") :].split(
+                    "/view/", 1
+                )
+                asset_id = unquote(asset_part.strip("/"))
+                view_name = unquote(view_name.strip("/"))
+                assets = [
+                    asset for asset in app.project.assets if asset.asset_id == asset_id
+                ]
+                if not assets:
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "Asset not found."})
+                    return
+                asset = max(assets, key=lambda item: item.version)
+                path_on_disk = Path(asset.views.get(view_name, ""))
+                asset_root = (
+                    app.project_path.with_suffix("").parent
+                    / f"{app.project_path.stem}_assets"
+                ).resolve()
+                try:
+                    path_on_disk.resolve().relative_to(asset_root)
+                except ValueError:
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "Reference view not found."})
+                    return
+                if not path_on_disk.is_file():
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "Reference view not found."})
+                    return
+                payload = path_on_disk.read_bytes()
+                mime_type = asset.metadata.get("view_mime_types", {}).get(
+                    view_name, "application/octet-stream"
+                )
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", str(mime_type))
+                self.send_header("Content-Length", str(len(payload)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(payload)
                 return
             if path.startswith("/api/assets/") and path.endswith("/image"):
                 asset_id = unquote(path[len("/api/assets/") : -len("/image")].strip("/"))
@@ -752,6 +1063,18 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 self.end_headers()
                 self.wfile.write(payload)
                 return
+            if path == "/api/storyboard/download":
+                payload = _storyboard_html(app.project).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header(
+                    "Content-Disposition",
+                    'attachment; filename="salma-storyboard.html"',
+                )
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
             if path == "/api/render-plan/script":
                 payload = app.assembler.export_script(app.project).encode("utf-8")
                 self.send_response(HTTPStatus.OK)
@@ -775,8 +1098,12 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 data = self._body()
                 if path == "/api/project":
                     result = app.create_project(data)
+                elif path == "/api/director/generate":
+                    result = app.create_project({**data, "source_type": "ollama"})
                 elif path == "/api/project/build":
                     result = app.build_all()
+                elif path == "/api/project/produce":
+                    result = app.produce_film()
                 elif path == "/api/assets":
                     result = app.add_asset(data)
                 elif path == "/api/audio":
@@ -814,6 +1141,9 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 elif path.startswith("/api/audio/") and path.endswith("/patch"):
                     cue_id = unquote(path[len("/api/audio/") : -len("/patch")].strip("/"))
                     result = app.patch_audio(cue_id, data)
+                elif path.startswith("/api/audio/") and path.endswith("/generate"):
+                    cue_id = unquote(path[len("/api/audio/") : -len("/generate")].strip("/"))
+                    result = app.generate_audio(cue_id)
                 else:
                     self._json(HTTPStatus.NOT_FOUND, {"error": "API route not found."})
                     return
@@ -822,6 +1152,8 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 self._json(HTTPStatus.NOT_FOUND, {"error": str(exc)})
             except (TypeError, ValueError, json.JSONDecodeError) as exc:
                 self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            except LocalServiceError as exc:
+                self._json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
 
         def do_DELETE(self) -> None:
             path = urlparse(self.path).path
@@ -844,8 +1176,8 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError as exc:
                 raise ValueError("Invalid Content-Length.") from exc
-            if length > 7_000_000:
-                raise ValueError("Request body exceeds the 7 MB request limit.")
+            if length > 28_000_000:
+                raise ValueError("Request body exceeds the 28 MB request limit.")
             raw = self.rfile.read(length)
             data = json.loads(raw.decode("utf-8"))
             if not isinstance(data, dict):

@@ -95,7 +95,7 @@ class TimelineAssembler:
         if unknown:
             raise ValueError(f"Unsupported shot fields: {', '.join(sorted(unknown))}")
         candidate = Shot(**{**asdict(shot), **changes})
-        candidate.variants.append(_shot_snapshot(shot))
+        candidate.variants.append(_shot_snapshot(shot, project))
         candidate.status = "needs_regen"
         candidate.errors.clear()
         for key, value in changes.items():
@@ -103,6 +103,19 @@ class TimelineAssembler:
         shot.variants = candidate.variants
         shot.status = candidate.status
         shot.errors = candidate.errors
+        generation_fields = {
+            "prompt",
+            "duration_sec",
+            "mode",
+            "asset_refs",
+            "input_frames",
+            "start_frame",
+            "end_frame",
+            "source_video",
+            "generation_params",
+        }
+        if generation_fields.intersection(changes):
+            shot.job_id = None
         return shot
 
     def extend_shot(
@@ -216,6 +229,7 @@ class TimelineAssembler:
             project.timeline.fps,
             output_path,
             subtitle_path if subtitle_cues else None,
+            project.style.transition,
         )
         return {
             "kind": "ffmpeg_render_plan",
@@ -237,6 +251,7 @@ class TimelineAssembler:
             "command": {
                 "video_codec": "libx264",
                 "audio_codec": "aac",
+                "transition": project.style.transition,
                 "filter": (
                     f"scale={render_width}:{render_height},fps={project.timeline.fps}"
                 ),
@@ -373,6 +388,21 @@ class TimelineAssembler:
             if shot.mode not in GENERATION_MODES:
                 raise ValueError(f"Unsupported generation mode: {shot.mode}")
             parameters = style_parameters(project, shot)
+            dimensions = {
+                "16:9": (1920, 1080),
+                "9:16": (1080, 1920),
+                "1:1": (1080, 1080),
+            }
+            width, height = dimensions[project.timeline.aspect_ratio]
+            scale = int(project.export.get("resolution", 1080)) / 1080
+            parameters.update(
+                {
+                    "fps": project.timeline.fps,
+                    "width": int(width * scale),
+                    "height": int(height * scale),
+                    "upscale": project.timeline.upscale,
+                }
+            )
             parameters.update(
                 {
                     key: value
@@ -382,21 +412,39 @@ class TimelineAssembler:
             )
             if shot.generation_params.get("provider"):
                 parameters["provider"] = shot.generation_params["provider"]
-            result = self.router.generate(
-                GenerationRequest(
+            latest_assets = {
+                asset.asset_id: asset
+                for asset in sorted(project.assets, key=lambda item: item.version)
+            }
+            request = GenerationRequest(
                     project_id=project.project_id,
                     shot_id=shot.shot_id,
                     prompt=shot.prompt,
                     mode=shot.mode,
                     duration_sec=shot.duration_sec,
                     asset_refs=list(shot.asset_refs),
+                    asset_uris=list(
+                        dict.fromkeys(
+                            uri
+                            for asset_id in shot.asset_refs
+                            if asset_id in latest_assets
+                            for uri in [
+                                latest_assets[asset_id].uri,
+                                *latest_assets[asset_id].views.values(),
+                            ]
+                            if uri
+                        )
+                    ),
                     input_frames=list(shot.input_frames),
                     start_frame=shot.start_frame,
                     end_frame=shot.end_frame,
                     source_video=shot.source_video,
                     parameters=parameters,
                 )
-            )
+            selected_provider = self._provider_name(request)
+            if shot.job_id and shot.last_provider == selected_provider:
+                request.job_id = shot.job_id
+            result = self.router.generate(request)
             previous_uri = shot.output_uri
             if (
                 previous_uri
@@ -406,7 +454,7 @@ class TimelineAssembler:
                     for variant in shot.variants
                 )
             ):
-                shot.variants.append(_shot_snapshot(shot))
+                shot.variants.append(_shot_snapshot(shot, project))
             shot.output_uri = result.output_uri
             shot.status = "locked"
             shot.errors.clear()
@@ -416,16 +464,54 @@ class TimelineAssembler:
                 shot.job_id = str(job_id)
             return True
         except Exception as exc:
+            pending_job_id = getattr(exc, "job_id", None)
+            if pending_job_id:
+                shot.job_id = str(pending_job_id)
+                shot.last_provider = str(
+                    getattr(exc, "provider", self._provider_name(request))
+                )
             shot.errors.append(
                 {"type": type(exc).__name__, "message": str(exc)}
             )
             shot.status = "needs_regen"
             return False
 
+    def _provider_name(self, request: GenerationRequest) -> str:
+        provider = getattr(self.router, "provider", self.router)
+        if hasattr(provider, "route") and hasattr(provider, "providers"):
+            try:
+                route_name = provider.route(request)
+                return str(
+                    getattr(provider.providers.get(route_name), "name", route_name)
+                )
+            except Exception:
+                return "unknown"
+        return str(getattr(provider, "name", type(provider).__name__))
 
-def _shot_snapshot(shot: Shot) -> dict[str, Any]:
+
+def _shot_snapshot(
+    shot: Shot, project: ProjectSpec | None = None
+) -> dict[str, Any]:
     snapshot = asdict(shot)
     snapshot["variants"] = []
+    snapshot["audio_cues"] = (
+        [asdict(cue) for cue in _audio_cues_for_shot(project, shot)]
+        if project is not None
+        else []
+    )
+    latest_assets = (
+        {
+            asset.asset_id: asset
+            for asset in sorted(project.assets, key=lambda item: item.version)
+        }
+        if project is not None
+        else {}
+    )
+    snapshot["asset_snapshots"] = [
+        asdict(latest_assets[asset_id])
+        for asset_id in shot.asset_refs
+        if asset_id in latest_assets
+    ]
     snapshot["_variant_id"] = (
         f"{shot.shot_id}:v:{len(shot.variants) + 1}"
     )
@@ -435,6 +521,39 @@ def _shot_snapshot(shot: Shot) -> dict[str, Any]:
         else None
     )
     return snapshot
+
+
+def _audio_cues_for_shot(
+    project: ProjectSpec | None, shot: Shot
+) -> list[Any]:
+    if project is None:
+        return []
+    shots = [project.find_shot(shot_id) for shot_id in project.timeline.shot_order]
+    start = 0.0
+    for current in shots:
+        if current.shot_id == shot.shot_id:
+            break
+        start += current.duration_sec
+    end = start + shot.duration_sec
+    selected = []
+    for cue in project.timeline.audio_cues:
+        if cue.shot_id:
+            if cue.shot_id == shot.shot_id:
+                selected.append(cue)
+            continue
+        cue_start = cue.start_sec + cue.offset_sec
+        cue_end = (
+            cue_start + cue.duration_sec
+            if cue.duration_sec is not None
+            else cue_start
+        )
+        if start <= cue_start < end or cue_end > start and cue_start < end:
+            selected.append(cue)
+    return selected
+
+
+def snapshot_shot_variant(project: ProjectSpec, shot: Shot) -> dict[str, Any]:
+    return _shot_snapshot(shot, project)
 
 
 def shot_variant_tree(shot: Shot) -> dict[str, Any]:
@@ -458,6 +577,8 @@ def shot_variant_tree(shot: Shot) -> dict[str, Any]:
                 "job_id": variant.get("job_id"),
                 "batch_id": variant.get("batch_id"),
                 "last_provider": variant.get("last_provider"),
+                "audio_cues": list(variant.get("audio_cues") or []),
+                "asset_snapshots": list(variant.get("asset_snapshots") or []),
                 "duration_sec": variant.get("duration_sec"),
             }
         )
@@ -501,6 +622,7 @@ def _ffmpeg_argv(
     fps: int,
     output_path: str,
     subtitle_path: str | None,
+    transition: str = "cut",
 ) -> list[str]:
     argv = ["ffmpeg", "-y"]
     for item in video_inputs:
@@ -511,8 +633,6 @@ def _ffmpeg_argv(
         argv.extend(["-i", subtitle_path])
     if not video_inputs:
         return []
-    video_duration = sum(float(item["duration_sec"]) for item in video_inputs)
-
     filters: list[str] = []
     video_labels = []
     for index in range(len(video_inputs)):
@@ -521,13 +641,43 @@ def _ffmpeg_argv(
             f"[{index}:v]scale={width}:{height}:"
             "force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"
-            f"fps={fps},setsar=1[{label}]"
+            f"fps={fps},setsar=1,settb=AVTB,setpts=PTS-STARTPTS[{label}]"
         )
         video_labels.append(f"[{label}]")
-    filters.append(
-        "".join(video_labels)
-        + f"concat=n={len(video_inputs)}:v=1:a=0[vout]"
-    )
+    transition_filters = {
+        "dissolve": "fade",
+        "wipe": "wipeleft",
+        "whip": "smoothleft",
+        "glitch": "pixelize",
+    }
+    if len(video_inputs) > 1 and transition in transition_filters:
+        transition_duration = min(
+            0.5,
+            min(float(item["duration_sec"]) for item in video_inputs) / 2,
+        )
+        current_label = "v0"
+        elapsed = float(video_inputs[0]["duration_sec"])
+        for index in range(1, len(video_inputs)):
+            output_label = f"vx{index}"
+            offset = max(0.0, elapsed - transition_duration)
+            filters.append(
+                f"[{current_label}][v{index}]xfade="
+                f"transition={transition_filters[transition]},"
+                f"duration={transition_duration:.3f},offset={offset:.3f}"
+                f"[{output_label}]"
+            )
+            elapsed += (
+                float(video_inputs[index]["duration_sec"]) - transition_duration
+            )
+            current_label = output_label
+        filters.append(f"[{current_label}]null[vout]")
+        video_duration = elapsed
+    else:
+        filters.append(
+            "".join(video_labels)
+            + f"concat=n={len(video_inputs)}:v=1:a=0[vout]"
+        )
+        video_duration = sum(float(item["duration_sec"]) for item in video_inputs)
     argv.extend(["-filter_complex", ";".join(filters), "-map", "[vout]"])
 
     if audio_inputs:

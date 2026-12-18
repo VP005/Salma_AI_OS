@@ -1,14 +1,27 @@
 import json
 import base64
+import shutil
+import subprocess
 import threading
 import urllib.error
 import urllib.request
+import wave
 from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
 
 from modules.video_studio.assets import AssetsRegistry
 from modules.video_studio.cli import main
 from modules.video_studio.controller import ProjectController
 from modules.video_studio.continuity import ContinuityGuard
+from modules.video_studio.capabilities import capability_profiles
+from modules.video_studio.local_adapters import (
+    ComfyUIVideoProvider,
+    GenerationPendingError,
+    LocalAudioGenerator,
+    OllamaDirector,
+)
 from modules.video_studio.director import DirectorAgent
 from modules.video_studio.models import (
     AssetRef,
@@ -244,8 +257,23 @@ def test_validation_and_export_plan():
     assert [item["shot_id"] for item in partial["inputs"]] == ["shot-1"]
 
 
+def test_ffmpeg_plan_maps_visual_transition_to_crossfade_filter():
+    project = make_project()
+    project.scenes[0].shots.append(Shot(shot_id="shot-2", prompt="Moonrise"))
+    project.rebuild_timeline_order()
+    project.style.transition = "dissolve"
+    plan = TimelineAssembler(GenerationRouter(MockVideoProvider())).export_plan(project)
+    assert "xfade=transition=fade" in plan["ffmpeg_command"]
+    assert plan["command"]["transition"] == "dissolve"
+
+
 def test_style_presets_and_render_parameters_reach_provider(tmp_path):
-    assert len(STYLE_PRESETS) == 8
+    assert len(STYLE_PRESETS) == 9
+    manga = style_spec("Manga")
+    assert manga.motion_fps == 12
+    assert manga.cel_shading is True
+    assert manga.stroke_width == 2
+    assert manga.screentone == 0.8
     cyberpunk = style_spec(
         "Cyberpunk Neon",
         {"palette": ["#010203", "#aabbcc"], "motion_speed": 1.7},
@@ -327,6 +355,89 @@ def test_render_falls_back_to_downloadable_plan_without_ffmpeg(monkeypatch):
     assert result["plan"]["ffmpeg_command"].startswith("ffmpeg ")
 
 
+def test_generate_full_film_builds_then_returns_safe_render_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr("modules.video_studio.timeline.shutil.which", lambda _: None)
+    app = StudioApplication(tmp_path / "produce.json")
+    app.project = make_project()
+    app._save()
+    result = app.produce_film()
+    assert result["build"]["generated"] == ["shot-1"]
+    assert result["render"]["reason"] == "ffmpeg_not_found"
+    assert result["render"]["plan"]["unresolved_inputs"]
+    assert app.project.export["last_render"]["status"] == "ffmpeg_not_found"
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+def test_real_ffmpeg_render_merges_video_audio_subtitles_and_portrait(tmp_path):
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+    clips = []
+    for color in ("red", "blue"):
+        clip = tmp_path / f"{color}.mp4"
+        subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={color}:s=64x64:d=0.25:r=24",
+                "-an",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                str(clip),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        clips.append(clip)
+    audio_path = tmp_path / "voice.wav"
+    with wave.open(str(audio_path), "wb") as audio_file:
+        audio_file.setnchannels(1)
+        audio_file.setsampwidth(2)
+        audio_file.setframerate(16000)
+        audio_file.writeframes(b"\x00\x00" * 8000)
+
+    project = make_project()
+    project.find_shot("shot-1").output_uri = str(clips[0])
+    project.scenes[0].shots.append(
+        Shot(shot_id="shot-2", prompt="Second shot", output_uri=str(clips[1]))
+    )
+    project.rebuild_timeline_order()
+    project.assets.append(
+        AssetRef(asset_id="voice", kind="dialogue", uri=str(audio_path))
+    )
+    project.timeline.audio_cues = [
+        AudioCue(
+            cue_id="dialogue",
+            kind="dialogue",
+            asset_id="voice",
+            start_sec=0,
+            duration_sec=0.5,
+            offset_sec=0,
+            gain_db=-3,
+            text="The journey begins.",
+        )
+    ]
+    project.timeline.aspect_ratio = "9:16"
+    project.timeline.fps = 24
+    project.export["resolution"] = 720
+    output = tmp_path / "final.mp4"
+    result = TimelineAssembler(GenerationRouter(MockVideoProvider())).render(
+        project,
+        output_path=str(output),
+        dry_run=False,
+        timeout=120,
+    )
+    assert result["ok"] is True, result.get("stderr_tail")
+    assert output.is_file() and output.stat().st_size > 0
+    assert Path(project.export["subtitle_path"]).is_file()
+    assert result["plan"]["render_width"] == 720
+    assert result["plan"]["render_height"] == 1280
+
+
 def test_json_scenario_is_accepted():
     project = DirectorAgent().from_json(
         json.dumps(
@@ -391,6 +502,354 @@ def test_http_video_provider_requires_endpoint_and_accepts_output_url(monkeypatc
         thread.join(timeout=2)
 
 
+def test_http_video_provider_retries_transient_failures(monkeypatch):
+    import modules.video_studio.providers as providers_module
+    from urllib.error import URLError
+
+    calls = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"output_uri":"http://127.0.0.1/media.mp4"}'
+
+    def fake_urlopen(_request, timeout):
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise URLError("temporary network error")
+        return Response()
+
+    monkeypatch.setattr(providers_module, "urlopen", fake_urlopen)
+    monkeypatch.setenv("SALMA_RETRY_ENDPOINT", "http://local.invalid/generate")
+    provider = HTTPVideoProvider(
+        "test",
+        "SALMA_RETRY_ENDPOINT",
+        "SALMA_UNUSED_KEY",
+        timeout=0.25,
+        retries=1,
+        retry_backoff=0,
+    )
+    result = provider.generate(
+        GenerationRequest("p", "s", "A shot", "text_to_video", 4)
+    )
+    assert result.output_uri.endswith("/media.mp4")
+    assert calls == [0.25, 0.25]
+
+
+def test_capability_profiles_expose_dry_run_and_local_modes():
+    profiles = capability_profiles(
+        {
+            "mock": {"label": "Mock", "active": True},
+            "comfyui": {
+                "label": "ComfyUI",
+                "active": False,
+                "adapter_ready": True,
+                "modes": ["text_to_video", "frames_to_video"],
+            },
+        },
+        {"video": "mock"},
+    )
+    assert profiles["mock"]["modes"]["extend"]["status"] == "dry_run_only"
+    assert profiles["mock"]["provider_id"] == "mock"
+    assert profiles["comfyui"]["modes"]["frames_to_video"]["status"] == "supported_locally"
+    assert profiles["comfyui"]["modes"]["extend"]["status"] == "unsupported"
+    assert profiles["_studio_traits"]["traits"]["motion"]["status"] == "prompt_parameters"
+
+
+def test_ollama_local_director_and_health_with_mock_http_server():
+    response_text = json.dumps(
+        {
+            "title": "The Quiet Planet",
+            "scenes": [
+                {
+                    "title": "Arrival",
+                    "description": "A traveler reaches a silent planet.",
+                    "shots": [
+                        {
+                            "prompt": "Wide dolly shot, blue hour, a lone traveler crosses a silver plain.",
+                            "duration_sec": 5,
+                            "generation_params": {"camera_motion": "dolly"},
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+
+    from http.server import BaseHTTPRequestHandler
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            payload = json.dumps({"models": [{"name": "llama3:latest"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert data["model"] == "llama3"
+            assert data["format"] == "json"
+            payload = json.dumps({"response": response_text}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        director = OllamaDirector(
+            base_url=f"http://127.0.0.1:{server.server_port}",
+            model="llama3",
+        )
+        assert director.health()["model_available"] is True
+        project = director.generate_project("A quiet sci-fi short film")
+        assert project.title == "The Quiet Planet"
+        assert project.all_shots()[0].generation_params["camera_motion"] == "dolly"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_comfyui_submit_poll_download_and_resume(tmp_path):
+    from http.server import BaseHTTPRequestHandler
+
+    calls = {"submitted": 0, "job": None, "inputs": None}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/system_stats":
+                payload = b'{"devices":[]}'
+            elif self.path.startswith("/history/"):
+                job_id = self.path.rsplit("/", 1)[-1]
+                payload = json.dumps(
+                    {
+                        job_id: {
+                            "status": {"status_str": "success"},
+                            "outputs": {
+                                "9": {
+                                    "videos": [
+                                        {
+                                            "filename": "result.mp4",
+                                            "subfolder": "",
+                                            "type": "output",
+                                        }
+                                    ]
+                                }
+                            },
+                        }
+                    }
+                ).encode()
+            elif self.path.startswith("/view?"):
+                payload = b"small mock video payload"
+                self.send_response(200)
+                self.send_header("Content-Type", "video/mp4")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self):
+            calls["submitted"] += 1
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls["inputs"] = data["prompt"]
+            payload = b'{"prompt_id":"job-resume-1"}'
+            calls["job"] = "job-resume-1"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format, *args):
+            return
+
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "1": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+                "2": {"class_type": "Seed", "inputs": {"seed": 0}},
+            }
+        )
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        provider = ComfyUIVideoProvider(
+            base_url=f"http://127.0.0.1:{server.server_port}",
+            workflow_path=workflow,
+            input_map={"prompt": "1.text", "seed": "2.seed"},
+            output_dir=tmp_path / "generated",
+            poll_timeout=0.1,
+            poll_interval=0.001,
+        )
+        request = GenerationRequest(
+            "project",
+            "shot",
+            "A cinematic establishing shot",
+            "text_to_video",
+            4,
+        )
+        result = provider.generate(request)
+        assert calls["submitted"] == 1
+        assert calls["inputs"]["1"]["inputs"]["text"] == request.prompt
+        assert result.metadata["job_id"] == "job-resume-1"
+        assert Path(result.output_uri).read_bytes() == b"small mock video payload"
+
+        resumed = provider.generate(
+            GenerationRequest(
+                "project",
+                "shot",
+                request.prompt,
+                "text_to_video",
+                4,
+                job_id="job-resume-1",
+            )
+        )
+        assert calls["submitted"] == 1
+        assert resumed.metadata["job_id"] == "job-resume-1"
+        assert provider.health()["status"] == "online"
+
+        submitted = []
+        interrupted = ComfyUIVideoProvider(
+            base_url=f"http://127.0.0.1:{server.server_port}",
+            workflow_path=workflow,
+            input_map={"prompt": "1.text"},
+            output_dir=tmp_path / "generated",
+            poll_timeout=0,
+            on_job_submitted=lambda job_id, _request: submitted.append(job_id),
+        )
+        try:
+            interrupted.generate(
+                GenerationRequest(
+                    "project",
+                    "shot-new",
+                    "A second cinematic shot",
+                    "text_to_video",
+                    4,
+                )
+            )
+        except GenerationPendingError as exc:
+            assert exc.job_id == "job-resume-1"
+        else:
+            raise AssertionError("A zero poll budget should return a resumable job.")
+        assert submitted == ["job-resume-1"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_comfyui_pending_job_id_is_saved_for_resume(tmp_path):
+    project = make_project()
+
+    class PendingProvider:
+        name = "comfyui"
+
+        def generate(self, request: GenerationRequest) -> GenerationResult:
+            raise GenerationPendingError("comfy-job-9", "still running")
+
+    report = TimelineAssembler(GenerationRouter(PendingProvider())).build(project)
+    shot = project.find_shot("shot-1")
+    assert report["failed"] == ["shot-1"]
+    assert shot.job_id == "comfy-job-9"
+    assert shot.last_provider == "comfyui"
+    assert "still running" in shot.errors[0]["message"]
+
+
+def test_timeline_resumes_pending_batch_with_saved_job_id():
+    project = make_project()
+    seen_job_ids = []
+    calls = 0
+
+    class ResumableProvider:
+        name = "comfyui"
+
+        def generate(self, request: GenerationRequest) -> GenerationResult:
+            nonlocal calls
+            calls += 1
+            seen_job_ids.append(request.job_id)
+            if calls == 1:
+                raise GenerationPendingError("job-resume-2", "ComfyUI is rendering")
+            return GenerationResult(
+                "file:///tmp/finished.mp4",
+                "comfyui",
+                {"job_id": request.job_id or "job-resume-2"},
+            )
+
+    assembler = TimelineAssembler(GenerationRouter(ResumableProvider()))
+    first = assembler.build(project)
+    assert first["failed"] == ["shot-1"]
+    assert project.find_shot("shot-1").job_id == "job-resume-2"
+    saved = project.find_shot("shot-1")
+    saved.status = "needs_regen"
+    second = assembler.build(project)
+    assert second["generated"] == ["shot-1"]
+    assert seen_job_ids == [None, "job-resume-2"]
+    assert saved.job_id == "job-resume-2"
+    assert project.export["batches"]["full"]["shots"][0]["job_id"] == "job-resume-2"
+
+
+def test_local_audio_generator_saves_audio_outside_project(tmp_path):
+    from http.server import BaseHTTPRequestHandler
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            payload = b"RIFFlocal-audio"
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        generator = LocalAudioGenerator(
+            tts_endpoint=f"http://127.0.0.1:{server.server_port}/tts",
+            output_dir=tmp_path / "media",
+        )
+        generated = generator.generate("dialogue", "Welcome home.", "cue-1")
+        assert Path(generated["uri"]).read_bytes() == b"RIFFlocal-audio"
+        assert generator.health()["tts"]["status"] == "ready"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_image_project_and_variant_restore(tmp_path):
     app = StudioApplication(tmp_path / "image-studio.json")
     image_bytes = base64.b64decode(
@@ -416,12 +875,49 @@ def test_image_project_and_variant_restore(tmp_path):
         {"prompt": "A cyberpunk cyclist turns beneath neon signs"},
     )
     assert patched["shot"]["variants"][0]["prompt"] == original_prompt
+    asset_id = shot["asset_refs"][0]
+    original_asset = next(asset for asset in app.project.assets if asset.asset_id == asset_id)
+    app.add_asset(
+        {
+            "name": "Opening reference",
+            "role": "location",
+            "description": "Replacement reference",
+            "uri": "file:///tmp/replacement.png",
+        }
+    )
+    assert max(
+        (asset for asset in app.project.assets if asset.asset_id == asset_id),
+        key=lambda asset: asset.version,
+    ).metadata["description"] == "Replacement reference"
     restored = app.restore_variant(shot["shot_id"], 0)
     assert restored["shot"]["prompt"] == original_prompt
     assert restored["shot"]["status"] == "needs_regen"
+    latest_asset = max(
+        (asset for asset in app.project.assets if asset.asset_id == asset_id),
+        key=lambda asset: asset.version,
+    )
+    assert latest_asset.uri == original_asset.uri
+    assert latest_asset.metadata["description"] == original_asset.metadata["description"]
     tree = app.state()["variant_trees"][shot["shot_id"]]
     assert tree["shot_id"] == shot["shot_id"]
     assert tree["variants"]
+
+
+def test_variant_restore_restores_audio_associated_with_shot(tmp_path):
+    app = StudioApplication(tmp_path / "variant-audio.json")
+    app.project = make_project()
+    app.project.timeline.audio_cues[0].shot_id = "shot-1"
+    shot_id = "shot-1"
+    original_text = app.project.timeline.audio_cues[0].text
+    app.patch_shot(shot_id, {"prompt": "A different harbor shot"})
+    app.patch_audio(
+        "cue-1",
+        {"text": "Replacement dialogue"},
+    )
+    restored = app.restore_variant(shot_id, 0)
+    assert restored["shot"]["prompt"] == "A sunrise over the sea"
+    assert app.project.timeline.audio_cues[0].text == original_text
+    assert app.project.timeline.audio_cues[0].shot_id == shot_id
 
 
 def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
@@ -448,6 +944,10 @@ def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
         assert status == 200
         assert b"Salma Video Studio" in html
         assert call("/api/state")[0] == 200
+        health_status, health_payload = call("/api/health")
+        health = json.loads(health_payload)
+        assert health_status == 200
+        assert set(health) == {"ollama", "comfyui", "ffmpeg", "tts", "music"}
 
         _, created = call(
             "/api/project",
@@ -493,6 +993,31 @@ def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
         )
         image_asset_id = json.loads(uploaded)["asset"]["asset_id"]
         assert call(f"/api/assets/{image_asset_id}/image")[1] == image_bytes
+        _, multi_view = call(
+            "/api/assets",
+            "POST",
+            {
+                "name": "Maya turnaround",
+                "role": "character",
+                "views_base64": {
+                    "front": base64.b64encode(image_bytes).decode(),
+                    "side": base64.b64encode(image_bytes).decode(),
+                },
+                "view_mime_types": {
+                    "front": "image/png",
+                    "side": "image/png",
+                },
+            },
+        )
+        multi_asset = json.loads(multi_view)["asset"]
+        assert set(multi_asset["views"]) == {"front", "side"}
+        assert call(
+            f"/api/assets/{multi_asset['asset_id']}/view/side"
+        )[1] == image_bytes
+        storyboard_status, storyboard = call("/api/storyboard/download")
+        assert storyboard_status == 200
+        assert b"Harbor story" in storyboard
+        assert b"A traveler reaches the harbor." in storyboard
         call(
             f"/api/shots/{shot_id}/patch",
             "POST",
@@ -583,7 +1108,7 @@ def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
         assert persisted.export["resolution"] == 720
         assert persisted.export["last_render"]["status"] == "dry_run"
         assert persisted.style.name == "Cyberpunk Neon"
-        assert len(persisted.assets) == 3
+        assert len(persisted.assets) == 4
         assert call("/api/render-plan")[0] == 200
         _, script = call("/api/render-plan/script")
         assert b"ffmpeg" in script and b"Replace these placeholder paths" in script
