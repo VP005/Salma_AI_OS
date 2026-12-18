@@ -132,6 +132,19 @@
           "dedup_hash": "1f6704705829a4d7",
           "added_at": "2026-12-18T02:08:17.991768+00:00"
         }
+      ],
+      "clips_dir": "game_project_workspace/assets/kling_clips",
+      "clips": [
+        {
+          "file": "game_project_workspace/assets/kling_clips/Ollama 2026-11-15 16-23-06.mp4",
+          "size_bytes": 1449852,
+          "duration_seconds": 15,
+          "prompt": "Original anime action shot from local Salma workspace",
+          "request_hash": "70b42b308f15c71b",
+          "dedup_hash": "b8778e34246c6e1b",
+          "manual_qa_required": true,
+          "registered_at_utc": "2026-12-18T02:23:37.908972+00:00"
+        }
       ]
     }
   },
