@@ -49,6 +49,15 @@ from modules.video_studio.schemas import (
 )
 from modules.video_studio.workspace import default_project_path, generated_videos_path
 from modules.video_studio import devtools
+from modules.video_studio.adapters import (
+    BlenderMCPBridge,
+    Hunyuan3DAdapter,
+    MapAnythingAdapter,
+    PolyHavenConnector,
+    UniRigAdapter,
+)
+from modules.video_studio.adapters import polyhaven as polyhaven_module
+from modules.video_studio.adapters._http import AdapterError, request_bytes, request_json
 from core.render_modes import RenderModeProfile, validate_render_guards
 from core.arabic_media import write_srt, write_ass, escape_srt, escape_ass
 from core.physics_curves import gravity_curve, handheld_curve
@@ -218,6 +227,211 @@ def test_build_film_mocked_ffmpeg_smoke(tmp_path):
     assert result["profile"] == {"width": 1920, "height": 1080, "fps": 24}
     assert output.read_bytes() == b"mock-mp4"
 
+
+def test_blender_mcp_dry_run_and_command_log(tmp_path, monkeypatch):
+    bridge = BlenderMCPBridge(tmp_path)
+    planned = bridge.build_room({"name": "Atrium", "dimensions": [8, 5, 6]})
+    assert planned["state"] == "dry_run_only"
+    assert planned["job_id"]
+    record = json.loads(bridge.log_path.read_text(encoding="utf-8").splitlines()[0])
+    assert record["job_id"] == planned["job_id"]
+    assert record["command"]["params"]["name"] == "build_room"
+    with pytest.raises(ValueError, match="Unsupported Blender command fields"):
+        bridge.build_scene({"name": "unsafe", "python_code": "import os"})
+
+    monkeypatch.setattr(
+        "modules.video_studio.adapters.blender_mcp.request_json",
+        lambda url, payload, **kwargs: {"result": {"content": [{"text": "queued"}]}},
+    )
+    live = BlenderMCPBridge(tmp_path, "http://127.0.0.1:8760/mcp").build_scene(
+        {"name": "Harbor", "objects": []}
+    )
+    assert live["state"] == "local_ready"
+    assert live["status"] == "submitted"
+    assert live["job_id"]
+
+
+def test_polyhaven_search_download_cache_and_size_limit(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_json(url, **kwargs):
+        calls.append(url)
+        if "/assets?" in url:
+            return {
+                "wood_planks": {"name": "Oak planks", "tags": ["wood"]},
+                "forest": {"name": "Forest HDRI", "tags": ["outdoor"]},
+            }
+        return {
+            "Diffuse": {
+                "1k": {"jpg": {"url": "https://dl.polyhaven.org/assets/oak.jpg"}}
+            }
+        }
+
+    monkeypatch.setattr(polyhaven_module, "request_json", fake_json)
+    monkeypatch.setattr(polyhaven_module, "request_bytes", lambda *args, **kwargs: b"texture")
+    connector = PolyHavenConnector(tmp_path, max_download_bytes=4096)
+    found = connector.search("oak", "textures")
+    assert found["state"] == "http_provider"
+    assert [item["asset_id"] for item in found["assets"]] == ["wood_planks"]
+    cached = connector.download("wood_planks", "textures", "1k", "jpg")
+    assert cached["state"] == "local_ready"
+    assert Path(cached["path"]).read_bytes() == b"texture"
+    assert Path(cached["path"]).is_relative_to(tmp_path / "assets" / "polyhaven_cache")
+    assert len(calls) == 2
+
+    limited = PolyHavenConnector(tmp_path, max_download_bytes=1)
+    assert limited.max_download_bytes == 1024
+    with pytest.raises(ValueError):
+        PolyHavenConnector(tmp_path, api_base="http://example.org")
+    monkeypatch.setenv("SALMA_POLYHAVEN_CACHE_DIR", str(tmp_path.parent / "outside-cache"))
+    with pytest.raises(ValueError, match="remain under the configured workspace"):
+        PolyHavenConnector(tmp_path)
+    monkeypatch.delenv("SALMA_POLYHAVEN_CACHE_DIR")
+    with pytest.raises(AdapterError):
+        PolyHavenConnector(
+            tmp_path,
+            api_base="https://api.polyhaven.com",
+        )._validate_download_url("https://example.net/oversized.bin")
+
+
+def test_3d_http_client_retries_timeout_and_caps_downloads():
+    class FakeResponse:
+        def __init__(self, body, headers=None):
+            self.body = body
+            self.headers = headers or {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _size=-1):
+            return self.body
+
+    calls = []
+
+    def flaky_open(_request, timeout):
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise TimeoutError("temporary timeout")
+        return FakeResponse(b'{"ready": true}')
+
+    result = request_json(
+        "http://127.0.0.1:9000/task",
+        timeout=0.1,
+        retries=1,
+        opener=flaky_open,
+        sleeper=lambda _delay: None,
+    )
+    assert result == {"ready": True}
+    assert calls == [0.1, 0.1]
+
+    def too_large_open(_request, **_kwargs):
+        return FakeResponse(b"", headers={"Content-Length": "4096"})
+
+    with pytest.raises(AdapterError, match="exceeds configured limit"):
+        request_bytes(
+            "https://dl.polyhaven.org/asset.bin",
+            max_bytes=1024,
+            retries=0,
+            opener=too_large_open,
+        )
+
+
+def test_hunyuan3d_two_stage_http_and_safe_dry_run(tmp_path, monkeypatch):
+    image = tmp_path / "reference.png"
+    image.write_bytes(b"image")
+    dry_run = Hunyuan3DAdapter().image_to_3d(image, asset_id="character-1")
+    assert dry_run["state"] == "dry_run_only"
+    assert [stage["name"] for stage in dry_run["stages"]] == ["geometry", "texturing"]
+
+    calls = []
+
+    def fake_json(url, payload, **kwargs):
+        calls.append((url, payload))
+        if url.endswith("/geometry"):
+            return {"status": "complete", "job_id": "geometry-job", "mesh_data_base64": "omitted"}
+        return {
+            "status": "complete",
+            "job_id": "texture-job",
+            "model": {"url": "file:///workspace/model.glb", "vertices": [1, 2, 3]},
+            "textures": ["file:///workspace/albedo.png"],
+        }
+
+    monkeypatch.setattr("modules.video_studio.adapters.hunyuan_3d.request_json", fake_json)
+    adapter = Hunyuan3DAdapter("http://localhost:9090", poll_interval=0)
+    result = adapter.image_to_3d(image, asset_id="character-1", prompt="stylized")
+    assert result["ok"] and result["state"] == "local_ready"
+    assert [url.rsplit("/", 1)[-1] for url, _ in calls] == ["geometry", "texturing"]
+    assert "image_base64" in calls[0][1]
+    assert "mesh_data_base64" not in json.dumps(result)
+    assert "vertices" not in json.dumps(result)
+
+
+def test_unirig_asset_link_dry_run_and_http_result(tmp_path, monkeypatch):
+    model = tmp_path / "character.glb"
+    model.write_bytes(b"model")
+    dry_run = UniRigAdapter().auto_rig("character-1", model, rig_type="creature")
+    assert dry_run["state"] == "dry_run_only"
+    assert dry_run["character_asset_id"] == "character-1"
+
+    monkeypatch.setattr(
+        "modules.video_studio.adapters.unirig.request_json",
+        lambda url, payload, **kwargs: {
+            "job_id": payload["job_id"],
+            "status": "complete",
+            "skeleton_url": "file:///workspace/rig.glb",
+            "rig_data_base64": "omitted",
+        },
+    )
+    result = UniRigAdapter("http://127.0.0.1:9091").auto_rig(
+        "character-1", model
+    )
+    assert result["state"] == "local_ready"
+    assert result["character_asset_id"] == "character-1"
+    assert "rig_data_base64" not in json.dumps(result)
+    monkeypatch.setattr(
+        "modules.video_studio.adapters.unirig.request_json",
+        lambda *_args, **_kwargs: {"status": "failed", "error": "no skeleton"},
+    )
+    failed = UniRigAdapter("http://127.0.0.1:9091").auto_rig(
+        "character-1", model
+    )
+    assert not failed["ok"]
+    assert failed["state"] == "dry_run_only"
+    assert "no skeleton" in failed["error"]
+    with pytest.raises(ValueError):
+        UniRigAdapter().auto_rig("character-1", model, rig_type="unknown")
+
+
+def test_map_anything_metric_report_and_dry_run(tmp_path, monkeypatch):
+    images = [tmp_path / "room-a.jpg", tmp_path / "room-b.jpg"]
+    for image in images:
+        image.write_bytes(b"image")
+    dry_run = MapAnythingAdapter().reconstruct(images, scene_id="room-1")
+    assert dry_run["state"] == "dry_run_only"
+    assert not dry_run["validation_report"]["valid"]
+    with pytest.raises(ValueError):
+        MapAnythingAdapter().reconstruct(images[:1])
+
+    monkeypatch.setattr(
+        "modules.video_studio.adapters.map_anything.request_json",
+        lambda *args, **kwargs: {
+            "status": "complete",
+            "dimensions": {"width": 4.2, "height": 2.8, "depth": 3.1},
+            "unit": "meters",
+            "confidence": 0.94,
+            "scene": {"url": "file:///workspace/room.glb", "mesh_data_base64": "omitted"},
+        },
+    )
+    result = MapAnythingAdapter("http://localhost:9092").reconstruct(
+        images, scene_id="room-1"
+    )
+    assert result["ok"]
+    assert result["state"] == "local_ready"
+    assert result["validation_report"]["dimensions"]["width"] == 4.2
+    assert "mesh_data_base64" not in json.dumps(result)
 
 def test_video_pipeline_rejects_bad_utf8_and_forbidden_output_drives(tmp_path):
     script = tmp_path / "story.txt"
@@ -1187,9 +1401,28 @@ def test_variant_restore_restores_audio_associated_with_shot(tmp_path):
     assert app.project.timeline.audio_cues[0].shot_id == shot_id
 
 
-def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
+def test_local_web_ui_and_api_persist_project_mutations(tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    monkeypatch.setenv("SALMA_WORKSPACE_ROOT", str(workspace))
+    for env_key in (
+        "SALMA_BLENDER_MCP_URL",
+        "SALMA_HUNYUAN3D_ENDPOINT",
+        "SALMA_UNIRIG_ENDPOINT",
+        "SALMA_MAP_ANYTHING_ENDPOINT",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
     project_path = tmp_path / "studio.json"
     app = StudioApplication(project_path)
+    monkeypatch.setattr(
+        app.three_d_adapters.polyhaven,
+        "health",
+        lambda: {
+            "label": "Poly Haven",
+            "status": "online",
+            "state": "http_provider",
+            "cache_writable": True,
+        },
+    )
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -1211,10 +1444,34 @@ def test_local_web_ui_and_api_persist_project_mutations(tmp_path):
         assert status == 200
         assert b"Salma Video Studio" in html
         assert call("/api/state")[0] == 200
+        state_status, state_payload = call("/api/state")
+        state = json.loads(state_payload)
+        expected_3d = {
+            "blender_mcp",
+            "polyhaven",
+            "hunyuan_3d",
+            "unirig",
+            "map_anything",
+        }
+        assert expected_3d <= set(state["three_d_integrations"])
+        assert expected_3d <= set(state["capability_profiles"]["_3d_integrations"])
+        assert state_status == 200
+        capability_status, capability_payload = call("/api/3d/capabilities")
+        assert capability_status == 200
+        assert expected_3d <= set(json.loads(capability_payload)["health"])
+        _, blender_job = call(
+            "/api/3d/blender/scene",
+            "POST",
+            {"scene": {"name": "Atrium", "objects": []}},
+        )
+        blender_result = json.loads(blender_job)
+        assert blender_result["state"] == "dry_run_only"
+        assert (workspace / "state" / "blender_mcp_jobs.jsonl").is_file()
         health_status, health_payload = call("/api/health")
         health = json.loads(health_payload)
         assert health_status == 200
         assert {"ollama", "comfyui", "ffmpeg", "tts", "music"} <= set(health)
+        assert expected_3d <= set(health["three_d_integrations"])
         assert health["error_code"] in {"HEALTH_OK", "LOCAL_SERVICES_MISSING"}
         tool_status, tool_payload = call("/api/devtools/status")
         assert tool_status == 200

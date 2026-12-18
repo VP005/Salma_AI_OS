@@ -108,6 +108,48 @@ The studio includes a local-services health panel and optional adapters:
   `~/.local/share/salma-video-studio/media` by default, not in the repository.
   Override this with `SALMA_VIDEO_MEDIA_DIR`.
 
+## Optional 3D studio adapters
+
+The provider panel and `/api/3d/capabilities` report Blender MCP, Poly Haven,
+Hunyuan 3D, UniRig, and Map Anything using explicit `local_ready`,
+`http_provider`, or `dry_run_only` states. `/health` includes a 3D service
+health report. Without a configured local service, adapters return a planned
+job or a clear unavailable result; they do not claim a model or scene was
+generated.
+
+- Blender MCP: set `SALMA_BLENDER_MCP_URL` to a local HTTP MCP JSON-RPC
+  endpoint supporting `tools/call`. `POST /api/3d/blender/scene` and
+  `/api/3d/blender/room` submit bounded JSON arguments and record every
+  `job_id`/command in `<workspace>/state/blender_mcp_jobs.jsonl`.
+- Poly Haven: `POST /api/3d/polyhaven/search` accepts `query` and `asset_type`
+  (`textures`, `hdris`, or `models`). `POST /api/3d/polyhaven/download` accepts
+  an `asset_id`, type, resolution, and format. The public API uses HTTPS; only
+  explicitly selected downloads are cached under
+  `E:\Salma_Workspace\assets\polyhaven_cache` on Windows (or
+  `<workspace>/assets/polyhaven_cache` elsewhere). Downloads are size-capped
+  and restricted to Poly Haven hosts. Set `SALMA_POLYHAVEN_CACHE_DIR` only to
+  a directory inside the workspace to override the cache.
+- Hunyuan 3D: set `SALMA_HUNYUAN3D_ENDPOINT` to the adapter HTTP service.
+  `POST /api/3d/hunyuan3d/image-to-3d` takes a project `asset_id` and optional
+  prompt. The endpoint contract uses `/image-to-3d/geometry`, followed by
+  `/image-to-3d/texturing`; queued responses are polled at `/jobs/{job_id}`.
+  Optional credentials use `SALMA_HUNYUAN3D_API_KEY`.
+- UniRig: set `SALMA_UNIRIG_ENDPOINT`. `POST /api/3d/unirig/auto-rig` takes a
+  character-library `asset_id`, a model path inside the workspace, and
+  `rig_type` (`humanoid`, `creature`, or `quadruped`). Results are linked back
+  to the character asset. Optional credentials use `SALMA_UNIRIG_API_KEY`.
+- Map Anything: set `SALMA_MAP_ANYTHING_ENDPOINT`.
+  `POST /api/3d/map-anything/reconstruct` takes at least two visual `asset_ids`
+  and a measurement unit. Its validation report checks positive measured
+  dimensions, unit consistency, and confidence bounds. Optional credentials
+  use `SALMA_MAP_ANYTHING_API_KEY`.
+
+The Hunyuan, UniRig, and Map Anything endpoints are configurable HTTP adapter
+contracts, not bundled model servers; install and run compatible local services
+to perform reconstruction or rigging. Upload sizes, timeouts, retries, and
+responses are bounded, credentials are read from environment variables only,
+and large generated geometry is not written into the repository.
+
 Other useful commands:
 
 ```bash

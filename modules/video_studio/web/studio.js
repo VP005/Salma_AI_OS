@@ -298,12 +298,19 @@ function renderProviders() {
   $("#route-extend").value = routing.extend || routing.default || "mock";
   const activeProfile = state.capability_profiles?.[routing.default || videoProvider];
   const modeNames = ["text_to_video", "frames_to_video", "references_to_video", "video_to_video", "extend"];
-  $("#capability-status").textContent = activeProfile
+  const providerCapabilities = activeProfile
     ? modeNames.map((mode) => {
       const capability = activeProfile.modes[mode];
       return `${capability.label}: ${capability.status.replaceAll("_", " ")} — ${capability.note}`;
     }).join(" · ")
     : "Capability status unavailable.";
+  const threeDCapabilities = Object.entries(state.three_d_integrations || {})
+    .map(([key, capability]) => `${capability.label || key}: ${capability.state} — ${capability.note}`)
+    .join(" · ");
+  $("#capability-status").textContent = [
+    providerCapabilities,
+    threeDCapabilities ? `3D: ${threeDCapabilities}` : "",
+  ].filter(Boolean).join(" · ");
 }
 
 function renderModeControls() {
@@ -838,10 +845,20 @@ $("#health-check").addEventListener("click", async () => {
       tts: health.tts.status === "ready" ? "TTS ready" : `TTS ${health.tts.status}`,
       music: health.music.status === "ready" ? "Music service ready" : `Music ${health.music.status}`,
     };
-    target.textContent = Object.values(labels).join(" · ");
+    const threeDLabels = Object.entries(health.three_d_integrations || {}).map(
+      ([key, service]) => {
+        const label = service.label || key;
+        const state = service.state || "dry_run_only";
+        const status = service.status || "not checked";
+        return `${label} ${status} · ${state}`;
+      },
+    );
+    target.textContent = [...Object.values(labels), ...threeDLabels].join(" · ");
     target.classList.toggle(
       "health-warning",
-      Object.values(labels).some((item) => /offline|missing|not set|unreachable/.test(item)),
+      [...Object.values(labels), ...threeDLabels].some((item) =>
+        /offline|missing|not set|not_configured|unreachable|dry_run_only/.test(item),
+      ),
     );
   } catch (error) {
     target.textContent = error.message;

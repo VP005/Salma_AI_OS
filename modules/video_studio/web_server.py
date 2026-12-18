@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from Clean_Core.video_pipeline import build_film
+from .adapters import ThreeDStudioAdapters
 from .assets import AssetsRegistry
 from .capabilities import capability_profiles
 from .core.asset_library import AssetLibrary
@@ -139,6 +140,7 @@ class StudioApplication:
         self.assembler = TimelineAssembler(GenerationRouter(MockVideoProvider()))
         self.director = DirectorAgent()
         self.kernel = StudioKernel(project_path=self.project_path)
+        self.three_d_adapters = ThreeDStudioAdapters(self.kernel.workspace.root)
         self.ollama_provider = self.kernel.ollama
         self.ollama_director = self.ollama_provider.director
         self.audio_generator = LocalAudioGenerator()
@@ -168,6 +170,11 @@ class StudioApplication:
         with self.lock:
             latest_assets = AssetsRegistry.from_project(self.project).latest_assets()
             shots = self.project.all_shots()
+            profiles = capability_profiles(
+                self.provider_status(),
+                self.project.provider_settings,
+            )
+            profiles["_3d_integrations"] = self.three_d_adapters.capabilities()
             return {
                 "project": self.project.to_dict(),
                 "summary": {
@@ -184,10 +191,8 @@ class StudioApplication:
                 "render_plan": self.assembler.export_plan(self.project),
                 "styles": dict(STYLE_PRESETS),
                 "provider_templates": self.provider_status(),
-                "capability_profiles": capability_profiles(
-                    self.provider_status(),
-                    self.project.provider_settings,
-                ),
+                "capability_profiles": profiles,
+                "three_d_integrations": self.three_d_adapters.capabilities(),
                 "render_engine": self.render_engine.health(),
                 "render_jobs": self.render_queue.list(),
             }
@@ -575,6 +580,7 @@ class StudioApplication:
             "ffmpeg": ffmpeg,
             "tts": audio["tts"],
             "music": audio["music"],
+            "three_d_integrations": self.three_d_adapters.health(),
         }
         services["status"] = (
             "ready"
@@ -602,6 +608,123 @@ class StudioApplication:
             "health": self.health_check(),
             "optional_components": optional_component_status(),
         }
+
+    def blender_scene_command(self, data: dict[str, Any]) -> dict[str, Any]:
+        command = data.get("scene")
+        if not isinstance(command, dict):
+            raise ValueError("scene must be an object.")
+        return self.three_d_adapters.blender.build_scene(command)
+
+    def blender_room_command(self, data: dict[str, Any]) -> dict[str, Any]:
+        command = data.get("room")
+        if not isinstance(command, dict):
+            raise ValueError("room must be an object.")
+        return self.three_d_adapters.blender.build_room(command)
+
+    def polyhaven_search(self, data: dict[str, Any]) -> dict[str, Any]:
+        return self.three_d_adapters.polyhaven.search(
+            str(data.get("query", "")),
+            str(data.get("asset_type", "textures")),
+        )
+
+    def polyhaven_download(self, data: dict[str, Any]) -> dict[str, Any]:
+        return self.three_d_adapters.polyhaven.download(
+            str(data.get("asset_id", "")),
+            str(data.get("asset_type", "textures")),
+            str(data.get("resolution", "1k")),
+            str(data.get("format", "jpg")),
+        )
+
+    def hunyuan_image_to_3d(self, data: dict[str, Any]) -> dict[str, Any]:
+        asset = self._find_visual_asset(data.get("asset_id"))
+        path = self._local_asset_path(asset)
+        result = self.three_d_adapters.hunyuan3d.image_to_3d(
+            path,
+            asset_id=asset.asset_id,
+            prompt=str(data.get("prompt", "")),
+        )
+        asset.metadata["hunyuan3d_job"] = {
+            "job_id": result["job_id"],
+            "status": result["status"],
+            "state": result["state"],
+        }
+        self._save()
+        return {"result": result, "asset": asset.__dict__}
+
+    def unirig_character(self, data: dict[str, Any]) -> dict[str, Any]:
+        asset = self._find_visual_asset(data.get("asset_id"), required_kind="character")
+        raw_path = data.get("model_path") or asset.metadata.get("model_path")
+        if not isinstance(raw_path, str) or not raw_path:
+            raise ValueError("A local model_path is required for character auto-rigging.")
+        path = Path(raw_path).expanduser().resolve()
+        if not path.is_relative_to(self.kernel.workspace.root.resolve()):
+            raise ValueError("Character model must be located inside the configured workspace.")
+        if path.suffix.casefold() not in {".glb", ".gltf", ".fbx", ".obj", ".blend"}:
+            raise ValueError("Character model must be GLB, GLTF, FBX, OBJ, or BLEND.")
+        result = self.three_d_adapters.unirig.auto_rig(
+            asset.asset_id,
+            path,
+            rig_type=str(data.get("rig_type", "humanoid")),
+        )
+        asset.metadata["unirig"] = {
+            "job_id": result["job_id"],
+            "status": result["status"],
+            "state": result["state"],
+            "rig_type": result.get("rig_type", data.get("rig_type", "humanoid")),
+        }
+        self._save()
+        return {"result": result, "asset": asset.__dict__}
+
+    def map_anything_reconstruct(self, data: dict[str, Any]) -> dict[str, Any]:
+        asset_ids = data.get("asset_ids")
+        if not isinstance(asset_ids, list) or not all(
+            isinstance(asset_id, str) for asset_id in asset_ids
+        ):
+            raise ValueError("asset_ids must be an array of visual asset IDs.")
+        assets = [self._find_visual_asset(asset_id) for asset_id in asset_ids]
+        paths = [self._local_asset_path(asset) for asset in assets]
+        result = self.three_d_adapters.map_anything.reconstruct(
+            paths,
+            unit=str(data.get("unit", "meters")),
+            scene_id=str(data.get("scene_id", "")) or None,
+        )
+        self.project.export.setdefault("3d_reconstructions", []).append(
+            {
+                "job_id": result["job_id"],
+                "scene_id": result.get("scene_id"),
+                "status": result["status"],
+                "validation_report": result["validation_report"],
+            }
+        )
+        self._save()
+        return result
+
+    def _find_visual_asset(
+        self,
+        asset_id: Any,
+        *,
+        required_kind: str | None = None,
+    ) -> AssetRef:
+        if not isinstance(asset_id, str) or not asset_id:
+            raise ValueError("asset_id is required.")
+        asset = next(
+            (item for item in self.project.assets if item.asset_id == asset_id),
+            None,
+        )
+        if asset is None:
+            raise KeyError(f"Asset not found: {asset_id}")
+        allowed = {required_kind} if required_kind else {"character", "location", "style"}
+        if asset.kind not in allowed:
+            raise ValueError(f"Asset {asset_id} must have visual kind {sorted(allowed)}.")
+        return asset
+
+    def _local_asset_path(self, asset: AssetRef) -> Path:
+        sources = [*asset.views.values(), asset.uri]
+        for source in sources:
+            resolved = self.render_engine.resolve_media_path(source)
+            if resolved and resolved.is_file():
+                return resolved
+        raise ValueError(f"Asset {asset.asset_id} has no readable local image reference.")
 
     def generate_audio(self, cue_id: str) -> dict[str, Any]:
         with self.lock:
@@ -1379,6 +1502,15 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
             if path == "/api/providers/status":
                 self._json(HTTPStatus.OK, app.providers_status())
                 return
+            if path == "/api/3d/capabilities":
+                self._json(
+                    HTTPStatus.OK,
+                    {
+                        "capabilities": app.three_d_adapters.capabilities(),
+                        "health": app.three_d_adapters.health(),
+                    },
+                )
+                return
             if path == "/api/render-modes":
                 self._json(HTTPStatus.OK, app.render_modes_status())
                 return
@@ -1665,6 +1797,20 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                     result = app.update_style(data)
                 elif path == "/api/providers":
                     result = app.update_provider_settings(data)
+                elif path == "/api/3d/blender/scene":
+                    result = app.blender_scene_command(data)
+                elif path == "/api/3d/blender/room":
+                    result = app.blender_room_command(data)
+                elif path == "/api/3d/polyhaven/search":
+                    result = app.polyhaven_search(data)
+                elif path == "/api/3d/polyhaven/download":
+                    result = app.polyhaven_download(data)
+                elif path == "/api/3d/hunyuan3d/image-to-3d":
+                    result = app.hunyuan_image_to_3d(data)
+                elif path == "/api/3d/unirig/auto-rig":
+                    result = app.unirig_character(data)
+                elif path == "/api/3d/map-anything/reconstruct":
+                    result = app.map_anything_reconstruct(data)
                 elif path.startswith("/api/shots/") and path.endswith("/patch"):
                     shot_id = unquote(path[len("/api/shots/") : -len("/patch")].strip("/"))
                     result = app.patch_shot(shot_id, data)
