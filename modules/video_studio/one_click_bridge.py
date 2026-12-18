@@ -193,3 +193,71 @@ def run_one_click_bridge(
         "env_ffmpeg_hint": os.environ.get("SALMA_FFMPEG_PATH") or validation.ffmpeg_path,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     return BridgeRunResult(run_job_id, preset, mode, output_mp4, manifest_path, sorted(completed_chapters), chapters_remaining, shot_errors, validation)
+def serialize_bridge_status(
+    *,
+    workspace_root: Path = Path(r"E:\Salma_Workspace"),
+    outputs_dir: Path = Path(r"E:\Salma_Workspace\outputs\generated_videos"),
+    preset_name: str = "cinema_1080p",
+    fps: int = 24,
+    shots_count: int = 1,
+) -> dict[str, Any]:
+    preset = resolve_preset(preset_name=preset_name, fps=fps)
+    report = check_workspace_space(
+        workspace_root=Path(workspace_root),
+        outputs_dir=Path(outputs_dir),
+        preset=preset,
+        shots_count=max(shots_count, 1),
+    )
+    return {
+        "ok": report.ok,
+        "capability_state": report.capability_state,
+        "label": "local_ready" if (report.ok and report.capability_state == "local_ready") else "dry_run_only",
+        "preset": preset.__dict__,
+        "workspace_root": str(report.workspace_root),
+        "outputs_dir": str(report.outputs_dir),
+        "free_bytes": report.free_bytes,
+        "required_bytes": report.required_bytes,
+        "ffmpeg_path": report.ffmpeg_path,
+        "pipeline_found": report.pipeline_found,
+        "errors": report.errors,
+        "warnings": report.warnings,
+    }
+
+
+def run_one_click_bridge_for_ui(payload: dict[str, Any]) -> dict[str, Any]:
+    workspace_root = Path(payload.get("workspace_root") or r"E:\Salma_Workspace")
+    outputs_dir = Path(payload.get("outputs_dir") or r"E:\Salma_Workspace\outputs\generated_videos")
+    preset_name = str(payload.get("preset_name") or payload.get("size_preset") or "cinema_1080p")
+    fps = int(payload.get("fps") or 24)
+    shots = list(payload.get("shots") or [])
+    references = list(payload.get("reference_images") or [])
+    script_text = str(payload.get("script_text") or "")
+    shots_per_chapter = int(payload.get("shots_per_chapter") or 4)
+    resume_raw = payload.get("resume_manifest_path")
+    resume_path = Path(resume_raw) if resume_raw else None
+
+    result = run_one_click_bridge(
+        script_text=script_text,
+        reference_images=references,
+        shots=shots,
+        preset_name=preset_name,
+        fps=fps,
+        shots_per_chapter=shots_per_chapter,
+        workspace_root=workspace_root,
+        outputs_dir=outputs_dir,
+        resume_manifest_path=resume_path,
+    )
+
+    return {
+        "ok": result.validation.ok and len(result.chapters_remaining) == 0,
+        "job_id": result.job_id,
+        "capability_state": result.validation.capability_state,
+        "mode": result.mode,
+        "output_mp4": str(result.output_mp4) if result.output_mp4 else None,
+        "manifest_path": str(result.manifest_path),
+        "chapters_completed": result.chapters_completed,
+        "chapters_remaining": result.chapters_remaining,
+        "shot_errors": [err.__dict__ for err in result.shot_errors],
+        "validation_errors": result.validation.errors,
+        "validation_warnings": result.validation.warnings,
+    }
