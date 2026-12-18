@@ -40,4 +40,6 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
         run: |
           python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('timeline_assembler') else 1)"
-          python timeline_assembler.py
+          mkdir -p artifacts/timeline
+          python timeline_assembler.py --input incoming_clips --output artifacts/timeline/timeline_out.mp4
+
