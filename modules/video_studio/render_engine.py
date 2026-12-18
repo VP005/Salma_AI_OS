@@ -125,7 +125,12 @@ class FFmpegRenderEngine:
         profile: str = "draft",
     ) -> dict[str, Any]:
         errors: list[str] = []
-        if profile not in {"draft", "final"}:
+        omni_profiles = {
+            "draft_720p", "cinema_1080p", "cinema_4k",
+            "master_8k", "ai_provider", "hybrid_fallback",
+            "offline_ken_burns",
+        }
+        if profile not in {"draft", "final"} | omni_profiles:
             errors.append("Render profile must be draft or final.")
         if not project.all_shots():
             errors.append("Project has no shots.")
@@ -210,7 +215,17 @@ class FFmpegRenderEngine:
         chunk_size: int = 4,
         burn_subtitles: bool = True,
     ) -> dict[str, Any]:
-        profile_config = {"draft": (1080, 24), "final": (2160, 24)}
+        profile_config = {
+            "draft": (1080, 24),
+            "final": (2160, 24),
+            "draft_720p": (720, 24),
+            "cinema_1080p": (1080, 24),
+            "cinema_4k": (2160, 24),
+            "master_8k": (4320, 24),
+            "ai_provider": (1080, 24),
+            "hybrid_fallback": (1080, 24),
+            "offline_ken_burns": (1080, 24),
+        }
         if profile not in profile_config:
             raise ValueError("Render profile must be draft or final.")
         validation = self.validate_project(project, profile)

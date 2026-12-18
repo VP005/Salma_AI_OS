@@ -49,6 +49,12 @@ from modules.video_studio.schemas import (
 )
 from modules.video_studio.workspace import default_project_path, generated_videos_path
 from modules.video_studio import devtools
+from core.render_modes import RenderModeProfile, validate_render_guards
+from core.arabic_media import write_srt, write_ass, escape_srt, escape_ass
+from core.physics_curves import gravity_curve, handheld_curve
+from core.character_lock import CharacterLock
+from core.seed_vault import load_seed_vault, save_seed_vault
+from Clean_Core.video_pipeline import validate_inputs, build_film
 
 
 def make_project() -> ProjectSpec:
@@ -129,6 +135,98 @@ def test_embedded_devtools_validate_syntax_and_flag_unsafe_windows_paths(tmp_pat
     assert not report["ok"]
     assert len(report["errors"]) == 2
 
+
+def test_omni_render_modes_and_resource_guards(tmp_path):
+    profile = RenderModeProfile.get("master_8k")
+    assert (profile.width, profile.height, profile.fps) == (7680, 4320, 24)
+    guard = validate_render_guards(
+        "cinema_4k",
+        tmp_path,
+        free_bytes_override=10 * 1024**3,
+        vram_gb_override=8,
+    )
+    assert guard["valid"] is False
+    guard = validate_render_guards(
+        "cinema_4k",
+        tmp_path,
+        free_bytes_override=30 * 1024**3,
+        vram_gb_override=8,
+    )
+    assert guard["valid"]
+
+
+def test_arabic_srt_ass_and_character_physics(tmp_path):
+    cue = {"start_sec": 1.25, "duration_sec": 2.5, "text": "بوابة العالم الآخر"}
+    srt = write_srt([cue], tmp_path / "arabic.srt")
+    ass = write_ass([cue], tmp_path / "arabic.ass")
+    assert "بوابة العالم الآخر" in srt.read_text(encoding="utf-8")
+    assert "بوابة العالم الآخر" in ass.read_text(encoding="utf-8")
+    assert "-->" not in escape_srt("not --> subtitle")
+    assert "\\{" in escape_ass("{")
+    lock = CharacterLock("ahmed", ("55.jpg", "co-lead"))
+    assert lock.validate(["55.jpg"]) == ["ahmed: missing locked reference co-lead"]
+    assert len(gravity_curve(2.0)) == 60
+    assert len(handheld_curve(2.0, 123)) == 60
+
+
+def test_seed_vault_and_video_pipeline_validation(tmp_path):
+    vault_path = tmp_path / "seed-vault.json"
+    save_seed_vault(vault_path, {"project": {"shot": 42}})
+    assert load_seed_vault(vault_path)["project"]["shot"] == 42
+    script = tmp_path / "story.txt"
+    image = tmp_path / "55.jpg"
+    script.write_text("بوابة العالم الآخر", encoding="utf-8")
+    image.write_bytes(b"not-a-real-image")
+    output = tmp_path / "film.mp4"
+    validation = validate_inputs(script, [image], output)
+    assert validation["valid"] and validation["script_utf8"]
+    result = build_film(
+        script,
+        [image],
+        output,
+        ffmpeg_exe=None,
+        render_mode="cinema_1080p",
+        character_refs={"ahmed": "55.jpg"},
+    )
+    if result["ok"]:
+        assert result["output_mp4"] == str(output)
+    else:
+        assert result["reason"] in {"ffmpeg_not_found", "ffmpeg_failed", "invalid_inputs"}
+
+
+def test_build_film_mocked_ffmpeg_smoke(tmp_path):
+    script = tmp_path / "story.txt"
+    image = tmp_path / "55.jpg"
+    script.write_text("test", encoding="utf-8")
+    image.write_bytes(b"image")
+    output = tmp_path / "smoke.mp4"
+
+    def mock_runner(command, **kwargs):
+        output_arg = Path(command[-1])
+        output_arg.write_bytes(b"mock-mp4")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    result = build_film(
+        script,
+        [image],
+        output,
+        ffmpeg_exe="/mock/ffmpeg",
+        render_mode="cinema_1080p",
+        runner=mock_runner,
+    )
+    assert result["ok"]
+    assert result["profile"] == {"width": 1920, "height": 1080, "fps": 24}
+    assert output.read_bytes() == b"mock-mp4"
+
+
+def test_expanded_capabilities_manifest(tmp_path):
+    config = Path(__file__).resolve().parents[1] / "config" / "studio_capabilities.json"
+    data = json.loads(config.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 2
+    assert set(data["provider_states"]) == {"REAL", "LOCAL_OLLAMA", "FFMPEG", "MOCK", "OFFLINE"}
+    assert len(data["modes"]) == 7
+    assert len(data["extended_features"]) >= 30
+    assert len(data["extended_tools"]) >= 30
 
 def test_patch_versions_shot_and_extend(tmp_path):
     project = make_project()

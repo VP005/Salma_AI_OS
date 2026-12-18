@@ -110,6 +110,7 @@
               <button id="health-check" class="button button-quiet" type="button">Check local services</button>
               <div id="health-status" class="health-status muted" aria-live="polite">Local service status has not been checked.</div>
               <div id="devtools-status" class="health-status muted" aria-live="polite">Local developer tools have not been checked.</div>
+              <div id="render-modes-status" class="health-status muted" aria-live="polite">Render modes have not been checked.</div>
               <button class="button button-quiet" type="submit">Save providers</button>
             </form>
           </section>
@@ -192,7 +193,7 @@
         <div class="export-options">
           <label>Aspect ratio<select id="export-aspect"><option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option><option value="1:1">1:1 · Square</option></select></label>
           <label>Upscale<select id="upscale"><option value="">Original resolution</option><option value="2x">2× upscale</option><option value="4x">4× upscale</option></select></label>
-          <label>Render profile<select id="render-profile"><option value="draft">Draft preview · 1080p / 24fps</option><option value="final">Final export · 4K / 24fps</option></select></label>
+          <label>Render profile<select id="render-profile"><option value="draft">Draft preview · 1080p / 24fps</option><option value="final">Final export · 4K / 24fps</option><option value="draft_720p">720p draft</option><option value="cinema_1080p">Cinema 1080p</option><option value="cinema_4k">Cinema 4K</option><option value="master_8k">Master 8K</option><option value="ai_provider">AI provider</option><option value="hybrid_fallback">Hybrid fallback</option><option value="offline_ken_burns">Offline Ken Burns</option></select></label>
           <label>Render mode<select id="render-mode"><option value="true">Dry run / plan</option><option value="false">Render with ffmpeg</option></select></label>
         </div>
         <label class="output-path">Output path<input id="output-path" value="" /></label>

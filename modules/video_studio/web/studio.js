@@ -119,12 +119,16 @@ function renderDevtoolsStatus(report) {
 }
 
 async function refreshServiceStatus() {
-  const [health, tools] = await Promise.all([
+  const [health, tools, renderModes] = await Promise.all([
     request("/health"),
     request("/api/devtools/status"),
+    request("/api/render-modes"),
   ]);
   renderServiceBadges(health);
   renderDevtoolsStatus(tools);
+  const modeCount = Object.keys(renderModes.modes || {}).length;
+  $("#render-modes-status").textContent =
+    `${modeCount} render modes registered · guard: disk/VRAM checked before 4K/8K`;
   return health;
 }
 
