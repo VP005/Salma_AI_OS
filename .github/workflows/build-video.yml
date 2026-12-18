@@ -34,3 +34,10 @@ jobs:
           name: salma-video-${{ github.run_number }}
           path: dist_videos/*.mp4
           retention-days: 7
+
+      - name: Assemble video timeline
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('timeline_assembler') else 1)"
+          python timeline_assembler.py
