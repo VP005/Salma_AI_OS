@@ -1,0 +1,48 @@
+﻿name: Salma Video Builder
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "عنوان الفيديو التجريبي"
+        required: true
+        default: "Salma AI OS Demo"
+      duration_sec:
+        description: "المدة بالثواني"
+        required: true
+        default: "5"
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Render sample video
+        run: |
+          mkdir -p dist_videos
+          ffmpeg -y -f lavfi -i testsrc=duration=${{ inputs.duration_sec }}:size=1280x720:rate=30 \
+            -c:v libx264 -pix_fmt yuv420p "dist_videos/salma_preview.mp4"
+
+      - name: Upload video artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: salma-video-${{ github.run_number }}
+          path: |
+            dist_videos/*.mp4
+            artifacts/timeline/
+          retention-days: 7
+
+      - name: Assemble video timeline
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('timeline_assembler') else 1)"
+          mkdir -p artifacts/timeline
+          python timeline_assembler.py --input incoming_clips --output artifacts/timeline/timeline_out.mp4
+
+
