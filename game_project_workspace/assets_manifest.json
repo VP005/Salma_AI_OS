@@ -198,7 +198,7 @@
   },
   "skills_hub": {
     "file": "game_project_workspace/skills_hub.py",
-    "sha256": "e929656df97758d351be091c0e78267b5d6384d4447f52fe23cd572ad0c6ca10",
+    "sha256": "5caf0efb361da1d68e65273cdf775942e24f9805c22680a556a5ca45cb581110",
     "advisor_mode_only": true
   }
 }

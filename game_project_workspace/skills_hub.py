@@ -14,11 +14,39 @@ def verify_core():
         "publish_policy": "manual_confirmation_required",
     }
 
+def _score_skill(skill, terms, require_all=True):
+    blob = json.dumps(skill, ensure_ascii=False).lower()
+    src = str(skill.get("source", "")).lower()
+    sid = str(skill.get("id", "")).lower()
+    hits = sum(1 for t in terms if t in blob)
+    if require_all and hits < len(terms):
+        return -1
+    if not require_all and hits == 0:
+        return -1
+    bonus = 30 if ("learned_skills" in src or sid.startswith("learned_")) else (20 if ("bio_skills_1050" in src or sid.startswith("bio_")) else 0)
+    return bonus + hits * 10
+
 def search_unified(q, k=5):
     u = json.loads((WS / "unified_skills_registry.json").read_text(encoding="utf-8-sig"))
-    ql = (q or "").lower()
-    hits = [s for s in u.get("skills", []) if ql in json.dumps(s, ensure_ascii=False).lower()]
-    return hits[:k] if hits else u.get("skills", [])[:k]
+    terms = [t for t in (q or "").lower().split() if t]
+    skills = u.get("skills", [])
+    if not terms:
+        return skills[:k]
+    exact = [s for _, _, s in sorted(((_score_skill(s, terms, True), i, s) for i, s in enumerate(skills)), key=lambda x: (-x[0], x[1])) if _score_skill(s, terms, True) >= 0]
+    seen = {json.dumps(s, ensure_ascii=False, sort_keys=True) for s in exact}
+    out = exact[:k]
+    if len(out) < k:
+        partial = sorted(((_score_skill(s, terms, False), i, s) for i, s in enumerate(skills)), key=lambda x: (-x[0], x[1]))
+        for sc, _, s in partial:
+            if sc < 0:
+                break
+            key = json.dumps(s, ensure_ascii=False, sort_keys=True)
+            if key not in seen:
+                seen.add(key)
+                out.append(s)
+                if len(out) >= k:
+                    break
+    return out if out else skills[:k]
 
 def unified_bundle(topic, k=5):
     return {
