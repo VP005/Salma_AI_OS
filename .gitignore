@@ -43,3 +43,4 @@ alt_publisher_fb/
 apex_binaries/
 *.sqlite
 *.db
+tools/mingit/
