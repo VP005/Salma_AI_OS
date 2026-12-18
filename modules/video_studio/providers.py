@@ -195,3 +195,39 @@ class GenerationRouter:
         if request.mode not in GENERATION_MODES:
             raise ValueError(f"Unsupported generation mode: {request.mode}")
         return self.provider.generate(request)
+
+
+class PerShotProviderRouter:
+    """Route one shot to a provider while keeping mock/dry-run as defaults."""
+
+    def __init__(
+        self,
+        providers: dict[str, VideoProvider] | None = None,
+        routes: dict[str, str] | None = None,
+    ) -> None:
+        self.providers = providers or {"mock": MockVideoProvider()}
+        self.providers.setdefault("mock", MockVideoProvider())
+        self.routes = dict(routes or {})
+        self.default_provider = self.routes.get("default", "mock")
+
+    def route(self, request: GenerationRequest) -> str:
+        explicit = request.parameters.get("provider")
+        if isinstance(explicit, str) and explicit:
+            provider_name = explicit
+        else:
+            provider_name = self.routes.get(request.mode, self.default_provider)
+        if provider_name not in self.providers:
+            raise RuntimeError(
+                f"Per-shot route '{provider_name}' is not configured."
+            )
+        return provider_name
+
+    def generate(self, request: GenerationRequest) -> GenerationResult:
+        if request.mode not in GENERATION_MODES:
+            raise ValueError(f"Unsupported generation mode: {request.mode}")
+        provider_name = self.route(request)
+        result = self.providers[provider_name].generate(request)
+        if not result.metadata:
+            result.metadata = {}
+        result.metadata.setdefault("routed_provider", provider_name)
+        return result

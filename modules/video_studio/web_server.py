@@ -22,10 +22,12 @@ from .providers import (
     GenerationRouter,
     HTTPVideoProvider,
     MockVideoProvider,
+    PerShotProviderRouter,
     UnavailableVideoProvider,
 )
+from .continuity import ContinuityGuard
 from .style_engine import STYLE_PRESETS, style_spec
-from .timeline import TimelineAssembler
+from .timeline import TimelineAssembler, shot_variant_tree
 
 WEB_ROOT = Path(__file__).with_name("web")
 PROVIDER_TEMPLATES = {
@@ -103,6 +105,11 @@ class StudioApplication:
                     "completed": sum(bool(shot.output_uri) for shot in shots),
                     "failed": sum(bool(shot.errors) for shot in shots),
                 },
+                    "variant_trees": {
+                        shot.shot_id: shot_variant_tree(shot)
+                        for shot in shots
+                    },
+                    "continuity_warnings": ContinuityGuard().check_project(self.project),
                 "assets": [asset.__dict__ for asset in latest_assets],
                 "render_plan": self.assembler.export_plan(self.project),
                 "styles": dict(STYLE_PRESETS),
@@ -261,6 +268,41 @@ class StudioApplication:
                     if provider not in allowed_by_kind[kind]:
                         raise ValueError(f"Unsupported {kind} provider: {provider}")
                     settings[kind] = provider
+            if "routing" in data:
+                if not isinstance(data["routing"], dict):
+                    raise ValueError("routing must be an object.")
+                valid_modes = {
+                    "text_to_video",
+                    "frames_to_video",
+                    "references_to_video",
+                    "video_to_video",
+                    "extend",
+                }
+                routing = {
+                    str(mode): str(provider)
+                    for mode, provider in data["routing"].items()
+                }
+                unknown_modes = set(routing) - valid_modes - {"default"}
+                if unknown_modes:
+                    raise ValueError(
+                        "Unsupported routing modes: "
+                        + ", ".join(sorted(unknown_modes))
+                    )
+                valid_providers = {
+                    "mock",
+                    "dry_run",
+                    "kling",
+                    "wan",
+                    "veo",
+                    "local",
+                }
+                unknown_providers = set(routing.values()) - valid_providers
+                if unknown_providers:
+                    raise ValueError(
+                        "Unsupported routing providers: "
+                        + ", ".join(sorted(unknown_providers))
+                    )
+                settings["routing"] = routing
             self.project.provider_settings = settings
             self._configure_video_provider()
             self._save()
@@ -315,6 +357,12 @@ class StudioApplication:
                 self.project,
                 output_path=output_path,
                 dry_run=bool(data.get("dry_run", False)),
+                scene_id=data.get("scene_id") or None,
+                shot_ids=(
+                    data["shot_ids"]
+                    if isinstance(data.get("shot_ids"), list)
+                    else None
+                ),
             )
             self.project.export["last_render"] = {
                 "status": (
@@ -399,6 +447,8 @@ class StudioApplication:
             snapshot = dict(shot.variants[variant_index])
             snapshot.pop("variants", None)
             snapshot.pop("shot_id", None)
+            snapshot.pop("_variant_id", None)
+            snapshot.pop("_parent_variant_id", None)
             candidate = type(shot)(shot_id=shot.shot_id, **snapshot)
             candidate.status = "needs_regen"
             candidate.errors = []
@@ -530,24 +580,40 @@ class StudioApplication:
 
     def _configure_video_provider(self) -> None:
         selected = self.project.provider_settings.get("video", "mock")
-        if selected == "mock":
-            provider = MockVideoProvider()
-        elif selected == "dry_run":
-            provider = DryRunVideoProvider()
-        else:
-            template = PROVIDER_TEMPLATES[selected]
+        provider_map = {
+            "mock": MockVideoProvider(),
+            "dry_run": DryRunVideoProvider(),
+        }
+        for key, template in PROVIDER_TEMPLATES.items():
+            if key == "audio_local":
+                continue
             endpoint_env = template["endpoint_env"]
             if os.environ.get(endpoint_env, "").strip():
-                provider = HTTPVideoProvider(
+                provider_map[key] = HTTPVideoProvider(
                     template["label"],
                     endpoint_env,
                     template["api_key_env"],
                 )
             else:
-                provider = UnavailableVideoProvider(
+                provider_map[key] = UnavailableVideoProvider(
                     template["label"], template["credential_env"]
                 )
-        self.assembler.router = GenerationRouter(provider)
+
+        if selected in provider_map:
+            default_provider = provider_map[selected]
+        else:
+            default_provider = MockVideoProvider()
+
+        routing = self.project.provider_settings.get("routing")
+        if isinstance(routing, dict) and routing:
+            per_shot = PerShotProviderRouter(
+                providers=provider_map,
+                routes=routing,
+            )
+            per_shot.default_provider = str(routing.get("default", selected))
+            self.assembler.router = per_shot
+        else:
+            self.assembler.router = GenerationRouter(default_provider)
 
     def _save_image(self, encoded: str, mime_type: str) -> str:
         if mime_type not in IMAGE_SIGNATURES:

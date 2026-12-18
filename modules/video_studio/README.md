@@ -18,6 +18,11 @@ chapter; and stores audio cues and export settings after each operation.
 The **Generate all** control builds every unlocked shot in the project.
 The **One reference image** scenario mode creates an image-to-video storyboard
 and keeps the uploaded reference as a versioned asset.
+The provider panel supports **Per-shot routing**: a default provider plus
+separate routes for text, frame, reference, video-to-video and extend shots.
+Mock/dry-run remain the safe default. Locked shots are checked against newer
+shots by the continuity guard, and previous shot states can be restored from
+the variant tree. Chapter exports are available for safe partial FFmpeg renders.
 Image references may be uploaded as PNG, JPEG, or WebP up to 5 MB. Audio
 assets can reference local paths; their timing, offset, and gain are carried
 into the ffmpeg plan.

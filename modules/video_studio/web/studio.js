@@ -2,6 +2,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const sceneList = $("#scene-list");
 let state;
 let toastTimer;
+let partialSceneId = null;
 
 async function request(path, options = {}) {
   const response = await fetch(path, {
@@ -155,6 +156,13 @@ function renderProviders() {
     videoProvider === "mock" ? "MOCK ENGINE"
       : videoProvider === "dry_run" ? "DRY RUN"
       : `${String(videoProvider).toUpperCase()} PROVIDER`;
+  const routing = providers.routing || {};
+  $("#route-default").value = routing.default || videoProvider || "mock";
+  $("#route-text").value = routing.text_to_video || routing.default || "mock";
+  $("#route-frames").value = routing.frames_to_video || routing.default || "mock";
+  $("#route-references").value = routing.references_to_video || routing.default || "mock";
+  $("#route-video").value = routing.video_to_video || routing.default || "mock";
+  $("#route-extend").value = routing.extend || routing.default || "mock";
 }
 
 function renderScenes() {
@@ -163,7 +171,8 @@ function renderScenes() {
     <article class="scene-card">
       <div class="scene-heading"><span class="scene-index">SC ${String(sceneIndex + 1).padStart(2, "0")}</span>
         <strong>${esc(scene.title)}</strong><span class="scene-desc">${esc(scene.description)}</span>
-        <button class="small-button scene-build" data-build-scene="${esc(scene.scene_id)}">Generate chapter</button></div>
+        <button class="small-button scene-build" data-build-scene="${esc(scene.scene_id)}">Generate chapter</button>
+        <button class="small-button" data-export-scene="${esc(scene.scene_id)}">Export chapter</button></div>
       ${scene.shots.map((shot, shotIndex) => shotMarkup(shot, shotIndex, assets)).join("")}
     </article>`).join("");
 }
@@ -179,6 +188,7 @@ function shotMarkup(shot, index, assets) {
   const preview = shot.output_uri && !shot.output_uri.startsWith("mock://")
     ? `<video class="shot-preview-video" controls preload="none" src="/api/shots/${encodeURIComponent(shot.shot_id)}/preview"></video>`
     : `<div class="shot-preview"><span>${esc(shot.prompt.slice(0, 90))}</span><span class="preview-tag">${shot.output_uri ? "MOCK URI" : "STORYBOARD"}</span></div>`;
+  const continuity = state.continuity_warnings?.[shot.shot_id] || [];
   return `<section class="shot-card" data-shot-id="${esc(shot.shot_id)}">
     <span class="shot-marker"></span>
     <div class="shot-top"><span class="shot-name">Shot ${String(index + 1).padStart(2, "0")}</span>
@@ -209,6 +219,7 @@ function shotMarkup(shot, index, assets) {
         <div class="variant-row"><b>Current</b><span>${esc(shot.prompt)}</span></div>
         ${shot.variants.map((variant, variantIndex) => `<div class="variant-row"><b>v${variantIndex + 1}</b><span>${esc(variant.prompt)}</span><button data-restore-variant="${variantIndex}">Restore prompt</button></div>`).join("")}</details>` : ""}
     </div>
+    ${continuity.length ? `<div class="continuity-warning" role="alert"><strong>Continuity guard</strong><span>${continuity.map(esc).join(" · ")}</span></div>` : ""}
     ${shot.errors?.length ? `<div class="muted" role="alert">${shot.errors.map((e) => esc(e.message)).join(" · ")}</div>` : ""}
   </section>`;
 }
@@ -335,6 +346,14 @@ $("#asset-form").addEventListener("submit", async (event) => {
 });
 
 sceneList.addEventListener("click", async (event) => {
+  const exportChapter = event.target.closest("[data-export-scene]");
+  if (exportChapter) {
+    partialSceneId = exportChapter.dataset.exportScene;
+    $("#render-plan").textContent = JSON.stringify(state.render_plan, null, 2);
+    $("#render-status").textContent = "Chapter export selected";
+    $("#export-dialog").showModal();
+    return;
+  }
   const chapterButton = event.target.closest("[data-build-scene]");
   if (chapterButton) {
     setBusy(true);
@@ -468,6 +487,7 @@ $("#resolution").addEventListener("change", () => {
   queueExportSave();
 });
 $("#export-button").addEventListener("click", () => {
+  partialSceneId = null;
   $("#render-plan").textContent = JSON.stringify(state.render_plan, null, 2);
   $("#export-dialog").showModal();
 });
@@ -534,6 +554,14 @@ $("#style-form").addEventListener("submit", async (event) => {
 $("#provider-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.currentTarget));
+  data.routing = {
+    default: $("#route-default").value,
+    text_to_video: $("#route-text").value,
+    frames_to_video: $("#route-frames").value,
+    references_to_video: $("#route-references").value,
+    video_to_video: $("#route-video").value,
+    extend: $("#route-extend").value,
+  };
   try { await mutate("/api/providers", "POST", data); }
   catch {}
 });
@@ -552,6 +580,7 @@ $("#run-render").addEventListener("click", async () => {
         fps: Number($("#fps").value),
         resolution: Number($("#resolution").value),
         upscale: $("#upscale").value,
+        scene_id: partialSceneId,
       }),
     });
     await refresh();

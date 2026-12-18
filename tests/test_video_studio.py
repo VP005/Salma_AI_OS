@@ -8,6 +8,7 @@ from http.server import ThreadingHTTPServer
 from modules.video_studio.assets import AssetsRegistry
 from modules.video_studio.cli import main
 from modules.video_studio.controller import ProjectController
+from modules.video_studio.continuity import ContinuityGuard
 from modules.video_studio.director import DirectorAgent
 from modules.video_studio.models import (
     AssetRef,
@@ -24,6 +25,7 @@ from modules.video_studio.providers import (
     GenerationRouter,
     HTTPVideoProvider,
     MockVideoProvider,
+    PerShotProviderRouter,
 )
 from modules.video_studio.timeline import TimelineAssembler
 from modules.video_studio.web_server import StudioApplication, make_handler
@@ -159,6 +161,62 @@ def test_provider_modes_and_failed_provider_errors_are_recorded():
         raise AssertionError("frames_to_video without frames should fail")
 
 
+def test_per_shot_provider_routing_uses_explicit_and_mode_routes():
+    project = make_project()
+    routed_requests = []
+
+    class CaptureProvider:
+        def generate(self, request: GenerationRequest) -> GenerationResult:
+            routed_requests.append(request)
+            return GenerationResult(
+                "mock://routed/wan.mp4",
+                "wan",
+                {"job_id": "job-123"},
+            )
+
+    router = PerShotProviderRouter(
+        providers={
+            "mock": MockVideoProvider(),
+            "wan": CaptureProvider(),
+        },
+        routes={
+            "default": "mock",
+            "text_to_video": "wan",
+        },
+    )
+    report = TimelineAssembler(GenerationRouter(router)).build(project)
+    assert report["generated"] == ["shot-1"]
+    assert routed_requests[0].mode == "text_to_video"
+    assert project.find_shot("shot-1").last_provider == "wan"
+    assert project.find_shot("shot-1").job_id == "job-123"
+
+
+def test_continuity_guard_warns_for_locked_identity_and_style_conflicts():
+    project = make_project()
+    project.assets = [
+        AssetRef(asset_id="maya", kind="character", metadata={"name": "Maya"}),
+        AssetRef(asset_id="lena", kind="character", metadata={"name": "Lena"}),
+    ]
+    locked = project.find_shot("shot-1")
+    locked.status = "locked"
+    locked.asset_refs = ["maya"]
+    locked.generation_params = {"camera_motion": "dolly", "palette": ["#111111"]}
+
+    project.scenes[0].shots.append(
+        Shot(
+            shot_id="shot-2",
+            prompt="Lena enters the harbor",
+            asset_refs=["lena"],
+            generation_params={"camera_motion": "handheld", "palette": ["#ff00ff"]},
+        )
+    )
+    warnings = ContinuityGuard().check_project(project)
+    assert "shot-1" not in warnings
+    assert "shot-2" in warnings
+    assert any("Identity/reference conflict" in item for item in warnings["shot-2"])
+    assert any("Style/motion conflict" in item for item in warnings["shot-2"])
+
+
 def test_validation_and_export_plan():
     project = make_project()
     project.timeline.aspect_ratio = "9:16"
@@ -179,6 +237,11 @@ def test_validation_and_export_plan():
     encoded_srt = script.split("printf '%s' ", 1)[1].split(" | base64", 1)[0]
     decoded_srt = base64.b64decode(encoded_srt.strip("'")).decode()
     assert "00:00:00,250 --> 00:00:05,250" in decoded_srt
+    partial = TimelineAssembler(GenerationRouter(MockVideoProvider())).export_plan(
+        project,
+        scene_id="scene-1",
+    )
+    assert [item["shot_id"] for item in partial["inputs"]] == ["shot-1"]
 
 
 def test_style_presets_and_render_parameters_reach_provider(tmp_path):
@@ -356,6 +419,9 @@ def test_image_project_and_variant_restore(tmp_path):
     restored = app.restore_variant(shot["shot_id"], 0)
     assert restored["shot"]["prompt"] == original_prompt
     assert restored["shot"]["status"] == "needs_regen"
+    tree = app.state()["variant_trees"][shot["shot_id"]]
+    assert tree["shot_id"] == shot["shot_id"]
+    assert tree["variants"]
 
 
 def test_local_web_ui_and_api_persist_project_mutations(tmp_path):

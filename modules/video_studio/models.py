@@ -80,6 +80,9 @@ class Shot:
     output_uri: str | None = None
     errors: list[dict[str, str]] = field(default_factory=list)
     variants: list[dict[str, Any]] = field(default_factory=list)
+    job_id: str | None = None
+    batch_id: str | None = None
+    last_provider: str | None = None
 
     def __post_init__(self) -> None:
         if not self.shot_id.strip():

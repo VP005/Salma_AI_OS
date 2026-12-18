@@ -8,6 +8,7 @@ from shlex import join as shell_join
 import subprocess
 from typing import Any
 from urllib.parse import unquote, urlparse
+from datetime import datetime, timezone
 
 from .models import GENERATION_MODES, ProjectSpec, Shot
 from .providers import GenerationRequest, GenerationRouter
@@ -33,22 +34,43 @@ class TimelineAssembler:
         selected_ids = {shot.shot_id for scene in scenes for shot in scene.shots}
         generated: list[str] = []
         skipped: list[str] = []
+        batch_id = scene_id or "full"
         for shot_id in project.timeline.shot_order:
             if shot_id not in selected_ids:
                 continue
             shot = project.find_shot(shot_id)
+            shot.batch_id = batch_id
             if shot.status == "locked":
                 skipped.append(shot_id)
                 continue
             if self._generate(project, shot):
                 generated.append(shot_id)
-        return {
+        report = {
             "generated": generated,
             "skipped": skipped,
             "failed": [
                 shot.shot_id for shot in project.all_shots() if shot.errors
             ],
         }
+        project.export.setdefault("batches", {})
+        project.export["batches"][batch_id] = {
+            "batch_id": batch_id,
+            "scene_id": scene_id,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            **report,
+            "shots": [
+                {
+                    "shot_id": shot.shot_id,
+                    "job_id": shot.job_id,
+                    "provider": shot.last_provider,
+                    "status": shot.status,
+                    "errors": list(shot.errors),
+                }
+                for shot in project.all_shots()
+                if shot.batch_id == batch_id
+            ],
+        }
+        return report
 
     def patch_shot(
         self,
@@ -102,7 +124,12 @@ class TimelineAssembler:
         )
         return shot
 
-    def export_plan(self, project: ProjectSpec) -> dict[str, Any]:
+    def export_plan(
+        self,
+        project: ProjectSpec,
+        scene_id: str | None = None,
+        shot_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
         dimensions = {
             "16:9": (1920, 1080),
             "9:16": (1080, 1920),
@@ -116,7 +143,18 @@ class TimelineAssembler:
         width, height = int(width * resolution_factor), int(height * resolution_factor)
         inputs: list[dict[str, Any]] = []
         unresolved_inputs: list[str] = []
+        selected_ids = set(shot_ids or [])
+        if scene_id:
+            scene = next(
+                (item for item in project.scenes if item.scene_id == scene_id),
+                None,
+            )
+            if scene is None:
+                raise KeyError(f"Scene not found: {scene_id}")
+            selected_ids.update(shot.shot_id for shot in scene.shots)
         for shot_id in project.timeline.shot_order:
+            if selected_ids and shot_id not in selected_ids:
+                continue
             shot = project.find_shot(shot_id)
             source_uri = shot.output_uri
             input_path = _local_input_path(source_uri, f"./media/{shot_id}.mp4")
@@ -206,8 +244,13 @@ class TimelineAssembler:
             "execution": "not_run; replace listed placeholder media paths before rendering",
         }
 
-    def export_script(self, project: ProjectSpec) -> str:
-        plan = self.export_plan(project)
+    def export_script(
+        self,
+        project: ProjectSpec,
+        scene_id: str | None = None,
+        shot_ids: list[str] | None = None,
+    ) -> str:
+        plan = self.export_plan(project, scene_id=scene_id, shot_ids=shot_ids)
         warning = ""
         if plan["unresolved_inputs"]:
             paths = "\n".join(f"#   {path}" for path in plan["unresolved_inputs"])
@@ -247,13 +290,15 @@ class TimelineAssembler:
         output_path: str | None = None,
         dry_run: bool = True,
         timeout: int = 1800,
+        scene_id: str | None = None,
+        shot_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         if output_path:
             project.export["output_path"] = output_path
             project.export["subtitle_path"] = (
                 str(output_path.rsplit(".", 1)[0]) + ".srt"
             )
-        plan = self.export_plan(project)
+        plan = self.export_plan(project, scene_id=scene_id, shot_ids=shot_ids)
         ffmpeg = shutil.which("ffmpeg")
         if dry_run:
             return {
@@ -327,6 +372,16 @@ class TimelineAssembler:
         try:
             if shot.mode not in GENERATION_MODES:
                 raise ValueError(f"Unsupported generation mode: {shot.mode}")
+            parameters = style_parameters(project, shot)
+            parameters.update(
+                {
+                    key: value
+                    for key, value in shot.generation_params.items()
+                    if key not in {"provider"}
+                }
+            )
+            if shot.generation_params.get("provider"):
+                parameters["provider"] = shot.generation_params["provider"]
             result = self.router.generate(
                 GenerationRequest(
                     project_id=project.project_id,
@@ -339,7 +394,7 @@ class TimelineAssembler:
                     start_frame=shot.start_frame,
                     end_frame=shot.end_frame,
                     source_video=shot.source_video,
-                    parameters=style_parameters(project, shot),
+                    parameters=parameters,
                 )
             )
             previous_uri = shot.output_uri
@@ -355,6 +410,10 @@ class TimelineAssembler:
             shot.output_uri = result.output_uri
             shot.status = "locked"
             shot.errors.clear()
+            shot.last_provider = result.provider
+            job_id = result.metadata.get("job_id")
+            if job_id:
+                shot.job_id = str(job_id)
             return True
         except Exception as exc:
             shot.errors.append(
@@ -367,7 +426,60 @@ class TimelineAssembler:
 def _shot_snapshot(shot: Shot) -> dict[str, Any]:
     snapshot = asdict(shot)
     snapshot["variants"] = []
+    snapshot["_variant_id"] = (
+        f"{shot.shot_id}:v:{len(shot.variants) + 1}"
+    )
+    snapshot["_parent_variant_id"] = (
+        shot.variants[-1].get("_variant_id")
+        if shot.variants
+        else None
+    )
     return snapshot
+
+
+def shot_variant_tree(shot: Shot) -> dict[str, Any]:
+    """Return a parent-linked variant tree without losing prompt/media state."""
+    nodes: list[dict[str, Any]] = []
+    for index, variant in enumerate(shot.variants):
+        variant_id = variant.get("_variant_id") or f"{shot.shot_id}:v:{index + 1}"
+        nodes.append(
+            {
+                "variant_id": variant_id,
+                "parent_variant_id": variant.get("_parent_variant_id"),
+                "prompt": variant.get("prompt"),
+                "mode": variant.get("mode"),
+                "asset_refs": list(variant.get("asset_refs") or []),
+                "start_frame": variant.get("start_frame"),
+                "end_frame": variant.get("end_frame"),
+                "source_video": variant.get("source_video"),
+                "output_uri": variant.get("output_uri"),
+                "status": variant.get("status"),
+                "generation_params": dict(variant.get("generation_params") or {}),
+                "job_id": variant.get("job_id"),
+                "batch_id": variant.get("batch_id"),
+                "last_provider": variant.get("last_provider"),
+                "duration_sec": variant.get("duration_sec"),
+            }
+        )
+    return {
+        "shot_id": shot.shot_id,
+        "current": {
+            "prompt": shot.prompt,
+            "mode": shot.mode,
+            "asset_refs": list(shot.asset_refs),
+            "start_frame": shot.start_frame,
+            "end_frame": shot.end_frame,
+            "source_video": shot.source_video,
+            "output_uri": shot.output_uri,
+            "status": shot.status,
+            "generation_params": dict(shot.generation_params),
+            "job_id": shot.job_id,
+            "batch_id": shot.batch_id,
+            "last_provider": shot.last_provider,
+            "duration_sec": shot.duration_sec,
+        },
+        "variants": nodes,
+    }
 
 
 def _local_input_path(uri: str | None, fallback: str) -> str:
