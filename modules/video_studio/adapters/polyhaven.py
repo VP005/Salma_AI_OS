@@ -135,7 +135,12 @@ class PolyHavenConnector:
                 timeout=self.timeout,
                 retries=self.retries,
             )
-            download_url = _find_download_url(files, resolution, file_format)
+            download_url = _find_download_url(
+                files,
+                resolution,
+                file_format,
+                allow_original=asset_type == "models" and resolution == "original",
+            )
             if not download_url:
                 raise AdapterError(
                     f"No {resolution}/{file_format} file is available for {asset_id}."
@@ -197,7 +202,13 @@ class PolyHavenConnector:
             raise AdapterError("Refusing to download from a non-Poly Haven host.")
 
 
-def _find_download_url(data: Any, resolution: str, file_format: str) -> str | None:
+def _find_download_url(
+    data: Any,
+    resolution: str,
+    file_format: str,
+    *,
+    allow_original: bool = False,
+) -> str | None:
     if not isinstance(data, dict):
         return None
     candidates: list[tuple[int, str]] = []
@@ -208,6 +219,10 @@ def _find_download_url(data: Any, resolution: str, file_format: str) -> str | No
             if isinstance(url, str):
                 score = 0
                 if resolution in path:
+                    score += 2
+                elif allow_original and not any(
+                    re.fullmatch(r"\d+k", part) for part in path
+                ):
                     score += 2
                 if file_format.casefold() in path:
                     score += 1

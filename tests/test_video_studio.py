@@ -278,6 +278,12 @@ def test_polyhaven_search_download_cache_and_size_limit(tmp_path, monkeypatch):
     assert Path(cached["path"]).read_bytes() == b"texture"
     assert Path(cached["path"]).is_relative_to(tmp_path / "assets" / "polyhaven_cache")
     assert len(calls) == 2
+    assert polyhaven_module._find_download_url(
+        {"blend": {"url": "https://dl.polyhaven.org/assets/model.blend"}},
+        "original",
+        "blend",
+        allow_original=True,
+    ) == "https://dl.polyhaven.org/assets/model.blend"
 
     limited = PolyHavenConnector(tmp_path, max_download_bytes=1)
     assert limited.max_download_bytes == 1024

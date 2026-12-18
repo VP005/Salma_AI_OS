@@ -123,7 +123,8 @@ generated.
   `job_id`/command in `<workspace>/state/blender_mcp_jobs.jsonl`.
 - Poly Haven: `POST /api/3d/polyhaven/search` accepts `query` and `asset_type`
   (`textures`, `hdris`, or `models`). `POST /api/3d/polyhaven/download` accepts
-  an `asset_id`, type, resolution, and format. The public API uses HTTPS; only
+  an `asset_id`, type, resolution, and format (for example `original` +
+  `blend` for a model). The public API uses HTTPS; only
   explicitly selected downloads are cached under
   `E:\Salma_Workspace\assets\polyhaven_cache` on Windows (or
   `<workspace>/assets/polyhaven_cache` elsewhere). Downloads are size-capped
