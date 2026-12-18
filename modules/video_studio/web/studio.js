@@ -274,7 +274,8 @@ function renderProviders() {
   ];
   const templateNotes = configured.map(([kind, key]) => {
       if (["mock", "dry_run"].includes(key)) {
-        return `${kind}: ${key === "mock" ? "dry_run_only" : "dry_run_only"} · no media generation`;
+        const label = key === "mock" ? "MOCK" : "DRY RUN";
+        return `${kind}: ${label} · dry_run_only · no media generation`;
       }
       const info = state.provider_templates?.[key];
       return info
@@ -301,7 +302,7 @@ function renderProviders() {
   const providerCapabilities = activeProfile
     ? modeNames.map((mode) => {
       const capability = activeProfile.modes[mode];
-      return `${capability.label}: ${capability.status.replaceAll("_", " ")} — ${capability.note}`;
+      return `${capability.label}: ${capabilityState(capability.status)} — ${capability.note}`;
     }).join(" · ")
     : "Capability status unavailable.";
   const threeDCapabilities = Object.entries(state.three_d_integrations || {})
@@ -323,24 +324,61 @@ function renderModeControls() {
   const generate = $("#generate-all");
   if (generate) {
     const provider = state?.project?.provider_settings?.video || "mock";
-    const providerState = state?.provider_templates?.[provider]?.state
-      || (["mock", "dry_run"].includes(provider) ? "dry_run_only" : "http_provider");
+    const providerState = state?.provider_templates?.[provider]?.state || "dry_run_only";
     generate.dataset.state = providerState;
     generate.title = `Generation capability: ${providerState}`;
     generate.textContent = `Generate full film · ${providerState}`;
   }
+  const exportButton = $("#export-button");
+  if (exportButton) {
+    exportButton.dataset.state = modeState;
+    exportButton.title = `Export capability: ${modeState}`;
+    exportButton.textContent = `Final export · ${modeState}`;
+  }
+}
+
+function capabilityState(status) {
+  if (status === "supported_locally") return "local_ready";
+  if (status === "via_http") return "http_provider";
+  return "dry_run_only";
 }
 
 function renderScenes() {
   const assets = state.assets;
-  sceneList.innerHTML = state.project.scenes.map((scene, sceneIndex) => `
+  sceneList.innerHTML = state.project.scenes.map((scene, sceneIndex) => {
+    const sceneStates = scene.shots.map(generationStateForShot);
+    const sceneState = aggregateCapabilityStates(sceneStates);
+    const exportState = renderModeStates[$("#render-profile").value]?.execution_state || "dry_run_only";
+    return `
     <article class="scene-card">
       <div class="scene-heading"><span class="scene-index">SC ${String(sceneIndex + 1).padStart(2, "0")}</span>
         <strong>${esc(scene.title)}</strong><span class="scene-desc">${esc(scene.description)}</span>
-        <button class="small-button scene-build" data-build-scene="${esc(scene.scene_id)}">Generate chapter</button>
-        <button class="small-button" data-export-scene="${esc(scene.scene_id)}">Export chapter</button></div>
+        <button class="small-button scene-build" data-build-scene="${esc(scene.scene_id)}" data-state="${esc(sceneState)}" title="Generation capability: ${esc(sceneState)}">Generate chapter · ${esc(sceneState)}</button>
+        <button class="small-button" data-export-scene="${esc(scene.scene_id)}" data-state="${esc(exportState)}" title="Export capability: ${esc(exportState)}">Export chapter · ${esc(exportState)}</button></div>
       ${scene.shots.map((shot, shotIndex) => shotMarkup(shot, shotIndex, assets)).join("")}
-    </article>`).join("");
+    </article>`;
+  }).join("");
+}
+
+function aggregateCapabilityStates(states) {
+  if (states.length && states.every((item) => item === "local_ready")) return "local_ready";
+  if (states.length && states.every((item) => item === "http_provider")) return "http_provider";
+  if (states.length && states.every((item) => ["local_ready", "http_provider"].includes(item))) {
+    return "http_provider";
+  }
+  return "dry_run_only";
+}
+
+function generationStateForShot(shot) {
+  const routing = state.project.provider_settings?.routing || {};
+  const provider = routing[shot.mode]
+    || routing.default
+    || state.project.provider_settings?.video
+    || "mock";
+  const capability = state.capability_profiles?.[provider]?.modes?.[shot.mode];
+  return capability
+    ? capabilityState(capability.status)
+    : state.provider_templates?.[provider]?.state || "dry_run_only";
 }
 
 function shotMarkup(shot, index, assets) {
@@ -351,6 +389,11 @@ function shotMarkup(shot, index, assets) {
   }).join("");
   const modes = ["text_to_video", "frames_to_video", "references_to_video", "video_to_video", "extend"];
   const routeSettings = state.project.provider_settings?.routing || {};
+  const shotState = generationStateForShot(shot);
+  const extendCapability = state.capability_profiles?.[routeSettings.extend || routeSettings.default || selectedProvider]?.modes?.extend;
+  const extendState = extendCapability
+    ? capabilityState(extendCapability.status)
+    : state.provider_templates?.[routeSettings.extend || selectedProvider]?.state || "dry_run_only";
   const modeOptions = modes.map((mode) => {
     const selectedProvider = routeSettings[mode] || routeSettings.default || state.project.provider_settings?.video || "mock";
     const capability = state.capability_profiles?.[selectedProvider]?.modes?.[mode];
@@ -382,15 +425,15 @@ function shotMarkup(shot, index, assets) {
       ${assets.length ? `<select class="asset-picker" multiple aria-label="Link assets to shot" title="Ctrl/Cmd-click to select assets">${choices}</select>` : ""}
       ${shot.output_uri ? `<span class="shot-uri" title="${esc(shot.output_uri)}">${esc(shot.output_uri)}</span>` : ""}
       <div class="shot-actions">
-        <button class="small-button" data-action="edit">Save edit</button>
-        <button class="small-button regen" data-action="regenerate">↻ Regenerate</button>
-        <button class="small-button" data-action="variations"${shot.status === "locked" ? " disabled title=\"Unlock before generating variations\"" : ""}>Multi-seed ×3</button>
-        <button class="small-button" data-action="extend">＋ Extend</button>
-        <button class="small-button ${shot.status === "locked" ? "locked" : ""}" data-action="lock">${shot.status === "locked" ? "Unlock" : "Lock"}</button>
+        <button class="small-button" data-action="edit" data-state="local_ready" title="local_ready: saves local project edits">Save edit · local_ready</button>
+        <button class="small-button regen" data-action="regenerate" data-state="${esc(shotState)}" title="Generate capability: ${esc(shotState)}">↻ Regenerate · ${esc(shotState)}</button>
+        <button class="small-button" data-action="variations" data-state="${esc(shotState)}"${shot.status === "locked" ? " disabled title=\"Unlock before generating variations\"" : ` title="Generation capability: ${esc(shotState)}"`}>Multi-seed ×3 · ${esc(shotState)}</button>
+        <button class="small-button" data-action="extend" data-state="${esc(extendState)}" title="Extend capability: ${esc(extendState)}">＋ Extend · ${esc(extendState)}</button>
+        <button class="small-button ${shot.status === "locked" ? "locked" : ""}" data-action="lock" data-state="local_ready" title="local_ready: updates the project lock state">${shot.status === "locked" ? "Unlock" : "Lock"} · local_ready</button>
       </div>
       ${shot.variants?.length ? `<details class="shot-variants"><summary>Compare ${shot.variants.length} previous variant${shot.variants.length === 1 ? "" : "s"}</summary>
         <div class="variant-row"><b>Current</b><span>${esc(shot.prompt)}</span></div>
-        ${shot.variants.map((variant, variantIndex) => `<div class="variant-row"><b>v${variantIndex + 1}</b><span>${esc(variant.prompt)}<small>${esc(variant.status || "draft")} · ${esc(variant.mode || "text_to_video")} · ${variant.audio_cues?.length || 0} audio cues · ${variant.asset_refs?.length || 0} references · seed ${esc(variant.generation_params?.seed ?? "—")}</small>${variant.output_uri && !variant.output_uri.startsWith("mock://") ? `<video class="variant-preview" controls preload="none" src="/api/shots/${encodeURIComponent(shot.shot_id)}/variants/${variantIndex}/preview"></video>` : ""}</span><button data-restore-variant="${variantIndex}">Restore full state</button></div>`).join("")}</details>` : ""}
+        ${shot.variants.map((variant, variantIndex) => `<div class="variant-row"><b>v${variantIndex + 1}</b><span>${esc(variant.prompt)}<small>${esc(variant.status || "draft")} · ${esc(variant.mode || "text_to_video")} · ${variant.audio_cues?.length || 0} audio cues · ${variant.asset_refs?.length || 0} references · seed ${esc(variant.generation_params?.seed ?? "—")}</small>${variant.output_uri && !variant.output_uri.startsWith("mock://") ? `<video class="variant-preview" controls preload="none" src="/api/shots/${encodeURIComponent(shot.shot_id)}/variants/${variantIndex}/preview"></video>` : ""}</span><button data-restore-variant="${variantIndex}" data-state="local_ready" title="local_ready: restores saved shot state">Restore full state · local_ready</button></div>`).join("")}</details>` : ""}
     </div>
     ${continuity.length ? `<div class="continuity-warning" role="alert"><strong>Continuity guard</strong><span>${continuity.map(esc).join(" · ")}</span></div>` : ""}
     ${shot.warnings?.length ? `<div class="continuity-warning" role="status"><strong>Provider fallback</strong><span>${shot.warnings.map((warning) => esc(warning.message)).join(" · ")}</span></div>` : ""}
@@ -401,6 +444,7 @@ function shotMarkup(shot, index, assets) {
 function renderAudio() {
   const cues = state.project.timeline.audio_cues;
   const shots = state.project.scenes.flatMap((scene) => scene.shots);
+  const audioState = state.provider_templates?.audio_local?.state || "dry_run_only";
   const shotChoices = '<option value="">Auto by timeline timing</option>' + shots
     .map((shot) => `<option value="${esc(shot.shot_id)}">${esc(shot.shot_id)} · ${esc(shot.prompt.slice(0, 35))}</option>`)
     .join("");
@@ -421,9 +465,9 @@ function renderAudio() {
       <input class="audio-edit-offset" aria-label="Offset seconds" type="number" min="0" step="0.1" value="${Number(cue.offset_sec)}" />
       <input class="audio-edit-duration" aria-label="Duration seconds" type="number" min="0.1" step="0.1" value="${cue.duration_sec ?? ""}" placeholder="Auto" />
       <input class="audio-edit-gain" aria-label="Gain in dB" type="number" step="0.5" value="${Number(cue.gain_db)}" />
-      ${["dialogue", "voiceover", "music"].includes(cue.kind) && cue.text && !cue.asset_id ? `<button class="small-button" data-generate-audio="${esc(cue.cue_id)}">Generate local audio</button>` : ""}
-      <button class="small-button" data-save-audio>Save</button>
-      <button class="audio-delete" data-delete-audio="${esc(cue.cue_id)}" aria-label="Delete audio cue">×</button>
+      ${["dialogue", "voiceover", "music"].includes(cue.kind) && cue.text && !cue.asset_id ? `<button class="small-button" data-generate-audio="${esc(cue.cue_id)}" data-state="${esc(audioState)}" title="Audio generation capability: ${esc(audioState)}">Generate local audio · ${esc(audioState)}</button>` : ""}
+      <button class="small-button" data-save-audio data-state="local_ready" title="local_ready: saves cue timing and gain">Save · local_ready</button>
+      <button class="audio-delete" data-delete-audio="${esc(cue.cue_id)}" data-state="local_ready" aria-label="Delete audio cue · local_ready" title="local_ready: removes the cue">×</button>
     </div>`).join("") || '<div class="muted">Dialogue, voiceover, effects and music cues will appear here.</div>';
 }
 
