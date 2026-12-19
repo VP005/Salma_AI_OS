@@ -56,6 +56,26 @@ When a compatible HTTP video endpoint is available, set
 the matching `SALMA_*_API_KEY` or `SALMA_LOCAL_VIDEO_API_KEY` environment variable and are sent only to the
 configured endpoint; they are never persisted in project JSON.
 
+### Kling / Kling 4.5-compatible HTTP adapter
+
+Set `SALMA_KLING_ENDPOINT` to the exact user-approved Kling or proxy endpoint.
+Set `SALMA_KLING_API_KEY` in the environment only; no key is written to project
+JSON or the repository. Optionally set `SALMA_KLING_MODEL` to the model name
+accepted by that endpoint, `SALMA_KLING_STATUS_ENDPOINT_TEMPLATE` as a URL
+containing `{task_id}`, and `SALMA_KLING_HEALTH_ENDPOINT` for health probing.
+Timeout, retry, polling, and media output variables are:
+`SALMA_KLING_TIMEOUT`, `SALMA_KLING_RETRIES`, `SALMA_KLING_POLL_TIMEOUT`,
+`SALMA_KLING_POLL_INTERVAL`, and `SALMA_KLING_OUTPUT_DIR`.
+
+The adapter sends the normalized shot prompt, generation mode, duration,
+references, start/end frames, source video, and generation parameters. It
+accepts a direct `output_uri`/`video_uri`/`url` or a task response followed by
+polling. Completed HTTP outputs are downloaded locally with a 100 MB safety
+limit. The adapter does not claim Kling 4.5 availability or real video output
+until the configured endpoint responds successfully. Missing or unreachable
+configuration remains `dry_run_only` and falls back to safe plans instead of
+pretending a video was generated.
+
 Use the **Final export** dialog for a dry run, a JSON render plan, or a
 downloadable ffmpeg shell script. Real rendering invokes ffmpeg when it is
 installed and all media paths resolve. Dialogue/voiceover text is emitted as

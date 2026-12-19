@@ -109,6 +109,48 @@
               <div id="provider-badges" class="provider-badges" aria-live="polite"></div>
               <button id="health-check" class="button button-quiet" type="button">Check local services</button>
               <div id="health-status" class="health-status muted" aria-live="polite">Local service status has not been checked.</div>
+              <details class="routing-panel" id="three-d-panel">
+                <summary>3D Studios and assets</summary>
+                <div id="three-d-status" class="health-status muted">3D capability status has not been checked.</div>
+                <label>Blender room
+                  <input id="blender-room-name" type="text" value="Atrium" maxlength="160" />
+                  <button id="blender-room-run" class="button button-quiet" type="button" data-state="dry_run_only">Plan Blender room · dry_run_only</button>
+                </label>
+                <label>Poly Haven search
+                  <input id="polyhaven-query" type="text" maxlength="120" placeholder="oak wood, forest, stone..." />
+                  <select id="polyhaven-type" aria-label="Poly Haven asset type">
+                    <option value="textures">Textures</option>
+                    <option value="hdris">HDRIs</option>
+                    <option value="models">Models</option>
+                  </select>
+                  <button id="polyhaven-search" class="button button-quiet" type="button" data-state="http_provider">Search assets · http_provider</button>
+                </label>
+                <div id="polyhaven-results" class="health-status muted">Poly Haven results will appear here.</div>
+                <label>Hunyuan 3D source
+                  <select id="hunyuan-asset" aria-label="Hunyuan reference asset"><option value="">Add a visual asset first</option></select>
+                  <input id="hunyuan-prompt" type="text" maxlength="2000" placeholder="Geometry and material prompt" />
+                  <button id="hunyuan-run" class="button button-quiet" type="button" data-state="dry_run_only">Image to 3D · dry_run_only</button>
+                </label>
+                <label>UniRig character
+                  <select id="unirig-asset" aria-label="UniRig character asset"><option value="">Add a character asset first</option></select>
+                  <input id="unirig-model" type="text" placeholder="Workspace-local GLB/FBX/OBJ path" />
+                  <select id="unirig-type" aria-label="Rig type">
+                    <option value="humanoid">Humanoid</option>
+                    <option value="creature">Creature</option>
+                    <option value="quadruped">Quadruped</option>
+                  </select>
+                  <button id="unirig-run" class="button button-quiet" type="button" data-state="dry_run_only">Auto-rig · dry_run_only</button>
+                </label>
+                <label>Map Anything
+                  <input id="map-assets" type="text" placeholder="Comma-separated visual asset IDs" />
+                  <select id="map-unit" aria-label="Reconstruction unit">
+                    <option value="meters">Meters</option>
+                    <option value="centimeters">Centimeters</option>
+                    <option value="feet">Feet</option>
+                  </select>
+                  <button id="map-run" class="button button-quiet" type="button" data-state="dry_run_only">Reconstruct scene · dry_run_only</button>
+                </label>
+              </details>
               <div id="devtools-status" class="health-status muted" aria-live="polite">Local developer tools have not been checked.</div>
               <div id="render-modes-status" class="health-status muted" aria-live="polite">Render modes have not been checked.</div>
               <button class="button button-quiet" type="submit">Save providers</button>

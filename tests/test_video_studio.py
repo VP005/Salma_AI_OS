@@ -37,6 +37,7 @@ from modules.video_studio.providers import (
     GenerationResult,
     GenerationRouter,
     HTTPVideoProvider,
+    KlingVideoProvider,
     MockVideoProvider,
     PerShotProviderRouter,
 )
@@ -989,6 +990,120 @@ def test_http_video_provider_requires_endpoint_and_accepts_output_url(monkeypatc
         thread.join(timeout=2)
 
 
+def test_kling_provider_dry_run_direct_output_and_async_poll(monkeypatch, tmp_path):
+    import modules.video_studio.providers as providers_module
+
+    provider = KlingVideoProvider(output_dir=tmp_path)
+    try:
+        provider.generate(
+            GenerationRequest("p", "s", "A Kling cinema scene", "text_to_video", 5)
+        )
+    except RuntimeError as exc:
+        assert "endpoint is not configured" in str(exc)
+    else:
+        raise AssertionError("Missing Kling endpoint should fail explicitly")
+
+    monkeypatch.setenv("SALMA_KLING_ENDPOINT", "http://127.0.0.1:8181/kling")
+    monkeypatch.setenv("SALMA_KLING_MODEL", "kling-configured-model")
+    monkeypatch.setenv("SALMA_KLING_API_KEY", "test-only-key")
+    monkeypatch.setenv("SALMA_KLING_STATUS_ENDPOINT_TEMPLATE", "http://127.0.0.1:8181/jobs/{task_id}")
+    provider = KlingVideoProvider(output_dir=tmp_path)
+
+    submitted = {}
+
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _size=-1):
+            return self.body
+
+    def fake_urlopen(request, timeout):
+        url = request.full_url
+        if url == "http://127.0.0.1:8181/kling/health":
+            return Response(b'{"status":"ready"}')
+        if url == "http://127.0.0.1:8181/kling":
+            submitted["payload"] = json.loads(request.data.decode("utf-8"))
+            submitted["authorization"] = request.headers.get("Authorization")
+            return Response(
+                b'{"task_id":"task-123","status":"queued"}'
+            )
+        if url == "http://127.0.0.1:8181/jobs/task-123":
+            return Response(
+                b'{"status":"succeeded","output_uri":"mock://video/kling-result.mp4"}'
+            )
+        raise AssertionError(f"Unexpected Kling URL: {url}")
+
+    monkeypatch.setattr(providers_module, "urlopen", fake_urlopen)
+    provider.poll_interval = 0.25
+    provider.poll_timeout = 2
+    result = provider.generate(
+        GenerationRequest(
+            "project-1",
+            "shot-1",
+            "A rainy rooftop",
+            "text_to_video",
+            5,
+            parameters={"camera": "dolly"},
+        )
+    )
+    assert result.output_uri == "mock://video/kling-result.mp4"
+    assert result.metadata["task_id"] == "task-123"
+    assert submitted["payload"]["model"] == "kling-configured-model"
+    assert submitted["authorization"] == "Bearer test-only-key"
+    assert provider.health()["state"] == "http_provider"
+
+
+def test_kling_provider_times_out_and_reports_task_failure(monkeypatch, tmp_path):
+    import modules.video_studio.providers as providers_module
+
+    monkeypatch.setenv("SALMA_KLING_ENDPOINT", "http://127.0.0.1:8182/kling")
+    monkeypatch.setenv(
+        "SALMA_KLING_STATUS_ENDPOINT_TEMPLATE",
+        "http://127.0.0.1:8182/jobs/{task_id}",
+    )
+    provider = KlingVideoProvider(output_dir=tmp_path)
+    provider.poll_interval = 0.25
+    provider.poll_timeout = 0.05
+
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _size=-1):
+            return self.body
+
+    def fake_urlopen(request, timeout):
+        if request.full_url.endswith("/kling"):
+            return Response(b'{"task_id":"task-timeout","status":"queued"}')
+        if "/jobs/" in request.full_url:
+            return Response(b'{"status":"running"}')
+        raise AssertionError(request.full_url)
+
+    monkeypatch.setattr(providers_module, "urlopen", fake_urlopen)
+    try:
+        provider.generate(
+            GenerationRequest("p", "s", "A timed scene", "text_to_video", 4)
+        )
+    except RuntimeError as exc:
+        assert "did not complete" in str(exc)
+        assert "task-timeout" in str(exc)
+    else:
+        raise AssertionError("Kling polling timeout should fail explicitly")
+
+
 def test_http_video_provider_retries_transient_failures(monkeypatch):
     import modules.video_studio.providers as providers_module
     from urllib.error import URLError
@@ -1405,6 +1520,33 @@ def test_variant_restore_restores_audio_associated_with_shot(tmp_path):
     assert restored["shot"]["prompt"] == "A sunrise over the sea"
     assert app.project.timeline.audio_cues[0].text == original_text
     assert app.project.timeline.audio_cues[0].shot_id == shot_id
+
+
+def test_three_d_ui_controls_are_bound_to_api_routes():
+    html = (Path(__file__).resolve().parents[1] / "modules/video_studio/web/index.html").read_text(
+        encoding="utf-8"
+    )
+    js = (Path(__file__).resolve().parents[1] / "modules/video_studio/web/studio.js").read_text(
+        encoding="utf-8"
+    )
+    for control in (
+        "three-d-panel",
+        "blender-room-run",
+        "polyhaven-search",
+        "hunyuan-run",
+        "unirig-run",
+        "map-run",
+    ):
+        assert f'id="{control}"' in html
+    for route in (
+        "/api/3d/blender/room",
+        "/api/3d/polyhaven/search",
+        "/api/3d/polyhaven/download",
+        "/api/3d/hunyuan3d/image-to-3d",
+        "/api/3d/unirig/auto-rig",
+        "/api/3d/map-anything/reconstruct",
+    ):
+        assert route in js
 
 
 def test_local_web_ui_and_api_persist_project_mutations(tmp_path, monkeypatch):
