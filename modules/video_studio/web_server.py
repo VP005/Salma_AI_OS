@@ -30,6 +30,7 @@ from .providers import (
     GenerationRouter,
     FallbackVideoProvider,
     HTTPVideoProvider,
+    KlingVideoProvider,
     MockVideoProvider,
     PerShotProviderRouter,
     UnavailableVideoProvider,
@@ -573,6 +574,7 @@ class StudioApplication:
         comfy = ComfyUIVideoProvider().health()
         audio = self.audio_generator.health()
         ffmpeg = self.render_engine.health()
+        kling = KlingVideoProvider().health()
         services = {
             "ollama": ollama,
             "comfyui": comfy,
@@ -581,6 +583,7 @@ class StudioApplication:
             "ffmpeg": ffmpeg,
             "tts": audio["tts"],
             "music": audio["music"],
+            "kling": kling,
             "three_d_integrations": self.three_d_adapters.health(),
         }
         services["status"] = (
@@ -1008,6 +1011,29 @@ class StudioApplication:
                     ),
                 }
                 continue
+            if key == "kling":
+                kling = KlingVideoProvider()
+                kling_health = kling.health()
+                result[key] = {
+                    **template,
+                    "active": key in self.project.provider_settings.values(),
+                    "credential_present": bool(os.environ.get(template["credential_env"], "").strip()),
+                    "endpoint_present": bool(kling.endpoint),
+                    "adapter_ready": bool(kling.endpoint),
+                    "fallback_provider": "ffmpeg_image_motion",
+                    "fallback_available": self.render_engine.health()["status"] == "ready",
+                    "health": kling_health,
+                    "state": kling_health["state"],
+                    "capabilities": {
+                        "text_to_video": bool(kling.endpoint),
+                        "frames_to_video": bool(kling.endpoint),
+                        "references_to_video": bool(kling.endpoint),
+                        "video_to_video": bool(kling.endpoint),
+                        "extend": bool(kling.endpoint),
+                        "method": "Kling-compatible HTTP contract; model availability is not assumed",
+                    },
+                }
+                continue
             result[key] = {
                 **template,
                 "active": key in self.project.provider_settings.values(),
@@ -1342,6 +1368,14 @@ class StudioApplication:
                     key,
                     on_job_submitted=self._on_comfy_job_submitted,
                 )
+            elif key == "kling":
+                kling = KlingVideoProvider()
+                if kling.endpoint:
+                    provider_map[key] = kling
+                else:
+                    provider_map[key] = UnavailableVideoProvider(
+                        template["label"], template["credential_env"]
+                    )
             else:
                 endpoint_env = template["endpoint_env"]
                 if os.environ.get(endpoint_env, "").strip():

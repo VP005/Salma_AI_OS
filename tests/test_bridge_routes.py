@@ -4,7 +4,6 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any

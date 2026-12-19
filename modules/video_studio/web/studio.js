@@ -114,10 +114,12 @@ function renderServiceBadges(health) {
   const ffmpegReady = health.ffmpeg?.status === "ready";
   const comfyReady = health.comfyui?.status === "online";
   const ttsReady = health.tts?.status === "ready";
+  const klingReady = health.kling?.status === "ready";
   $("#provider-badges").innerHTML = [
     badge("MOCK", true, "Deterministic placeholder provider; does not create video files.", "DRY-RUN"),
     badge("OLLAMA", ollamaReady, health.ollama?.model || health.ollama?.error || ""),
     badge("COMFYUI", comfyReady, health.comfyui?.error || ""),
+    badge("KLING", klingReady, health.kling?.endpoint || "Set SALMA_KLING_ENDPOINT.", klingReady ? "HTTP" : health.kling?.status?.toUpperCase() || "DRY-RUN"),
     badge("FFMPEG", ffmpegReady, health.ffmpeg?.ffmpeg_path || "Install or configure FFmpeg."),
     badge("TTS", ttsReady, health.tts?.error || health.tts?.status || ""),
   ].join("");
@@ -885,6 +887,11 @@ $("#health-check").addEventListener("click", async () => {
       comfyui: health.comfyui.status === "online"
         ? `ComfyUI online${health.comfyui.workflow_configured ? "" : " · workflow not set"}${health.comfyui.input_mapping_configured ? "" : " · input mapping not set"}`
         : "ComfyUI offline",
+      kling: health.kling?.status === "ready"
+        ? "Kling HTTP ready"
+        : health.kling?.status === "configured_unreachable"
+          ? "Kling configured but unreachable"
+          : "Kling dry-run only",
       ffmpeg: health.ffmpeg.status === "ready" ? "FFmpeg installed" : "FFmpeg missing",
       tts: health.tts.status === "ready" ? "TTS ready" : `TTS ${health.tts.status}`,
       music: health.music.status === "ready" ? "Music service ready" : `Music ${health.music.status}`,
