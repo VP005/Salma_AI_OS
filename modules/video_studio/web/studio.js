@@ -104,6 +104,7 @@ function render() {
   renderTimeline();
   renderStyle();
   renderProviders();
+  renderThreeD();
   renderModeControls();
 }
 
@@ -343,6 +344,46 @@ function capabilityState(status) {
   if (status === "supported_locally") return "local_ready";
   if (status === "via_http") return "http_provider";
   return "dry_run_only";
+}
+
+function renderThreeD() {
+  const integrations = state.three_d_integrations || {};
+  const entries = Object.entries(integrations);
+  $("#three-d-status").textContent = entries.length
+    ? entries.map(([key, item]) =>
+      `${item.label || key}: ${item.state || "dry_run_only"}`
+    ).join(" · ")
+    : "No 3D integrations registered.";
+
+  const visualAssets = state.assets || [];
+  const characterAssets = visualAssets.filter((asset) => asset.kind === "character");
+  const hunyuanOptions = '<option value="">Add a visual asset first</option>' +
+    visualAssets
+      .filter((asset) => ["character", "location", "style"].includes(asset.kind))
+      .map((asset) => `<option value="${esc(asset.asset_id)}">${esc(asset.metadata?.name || asset.asset_id)}</option>`)
+      .join("");
+  $("#hunyuan-asset").innerHTML = hunyuanOptions;
+  $("#unirig-asset").innerHTML = '<option value="">Add a character asset first</option>' +
+    characterAssets
+      .map((asset) => `<option value="${esc(asset.asset_id)}">${esc(asset.metadata?.name || asset.asset_id)}</option>`)
+      .join("");
+
+  const states = Object.fromEntries(entries.map(([key, item]) => [key, item.state || "dry_run_only"]));
+  const buttonStates = {
+    "blender-room-run": states.blender_mcp,
+    "polyhaven-search": states.polyhaven,
+    "hunyuan-run": states.hunyuan_3d,
+    "unirig-run": states.unirig,
+    "map-run": states.map_anything,
+  };
+  for (const [id, itemState] of Object.entries(buttonStates)) {
+    const button = $(`#${id}`);
+    if (!button) continue;
+    const safeState = itemState || "dry_run_only";
+    button.dataset.state = safeState;
+    button.title = `3D capability: ${safeState}`;
+    button.textContent = button.textContent.replace(/ · .*$/, "") + ` · ${safeState}`;
+  }
 }
 
 function renderScenes() {
@@ -874,12 +915,110 @@ $("#provider-form").addEventListener("submit", async (event) => {
   catch (error) { notify(error.message, true); }
 });
 
+$("#blender-room-run").addEventListener("click", async () => {
+  try {
+    const result = await mutate("/api/3d/blender/room", "POST", {
+      room: {
+        name: $("#blender-room-name").value.trim() || "Untitled room",
+        dimensions: [8, 5, 6],
+        wall_thickness: 0.2,
+        units: "meters",
+      },
+    });
+    notify(`${result.status} · ${result.state} · job ${result.job_id}`);
+  } catch (error) { notify(error.message, true); }
+});
+
+$("#polyhaven-search").addEventListener("click", async () => {
+  try {
+    const result = await mutate("/api/3d/polyhaven/search", "POST", {
+      query: $("#polyhaven-query").value,
+      asset_type: $("#polyhaven-type").value,
+    });
+    const assets = result.assets || [];
+    $("#polyhaven-results").innerHTML = assets.length
+      ? assets.slice(0, 20).map((asset) =>
+        `<button class="small-button polyhaven-download" data-polyhaven-id="${esc(asset.asset_id)}" data-polyhaven-type="${esc($("#polyhaven-type").value)}" data-state="${esc(result.state)}">${esc(asset.asset_id)} · ${esc(result.state)}</button>`
+      ).join("")
+      : `No assets found · ${result.state || "dry_run_only"}${result.error ? ` · ${esc(result.error)}` : ""}`;
+  } catch (error) { notify(error.message, true); }
+});
+
+$("#polyhaven-results").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-polyhaven-id]");
+  if (!button) return;
+  try {
+    const result = await mutate("/api/3d/polyhaven/download", "POST", {
+      asset_id: button.dataset.polyhavenId,
+      asset_type: button.dataset.polyhavenType,
+      resolution: button.dataset.polyhavenType === "models" ? "original" : "1k",
+      format: button.dataset.polyhavenType === "models" ? "blend" : "jpg",
+    });
+    notify(result.ok
+      ? `Cached ${result.asset_id} · ${result.bytes} bytes · ${result.state}`
+      : `${result.error} · ${result.state}`,
+      !result.ok);
+  } catch (error) { notify(error.message, true); }
+});
+
+$("#hunyuan-run").addEventListener("click", async () => {
+  try {
+    if (!$("#hunyuan-asset").value) throw new Error("Select a local character, location or style asset.");
+    const result = await mutate("/api/3d/hunyuan3d/image-to-3d", "POST", {
+      asset_id: $("#hunyuan-asset").value,
+      prompt: $("#hunyuan-prompt").value,
+    });
+    notify(`${result.result.status} · ${result.result.state} · job ${result.result.job_id}`, !result.result.ok);
+  } catch (error) { notify(error.message, true); }
+});
+
+$("#unirig-run").addEventListener("click", async () => {
+  try {
+    if (!$("#unirig-asset").value) throw new Error("Select a character asset.");
+    if (!$("#unirig-model").value.trim()) throw new Error("Enter a workspace-local 3D model path.");
+    const result = await mutate("/api/3d/unirig/auto-rig", "POST", {
+      asset_id: $("#unirig-asset").value,
+      model_path: $("#unirig-model").value.trim(),
+      rig_type: $("#unirig-type").value,
+    });
+    notify(`${result.result.status} · ${result.result.state} · job ${result.result.job_id}`, !result.result.ok);
+  } catch (error) { notify(error.message, true); }
+});
+
+$("#map-run").addEventListener("click", async () => {
+  try {
+    const assetIds = $("#map-assets").value
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (assetIds.length < 2) throw new Error("Enter at least two visual asset IDs.");
+    const result = await mutate("/api/3d/map-anything/reconstruct", "POST", {
+      asset_ids: assetIds,
+      unit: $("#map-unit").value,
+    });
+    notify(`${result.status} · ${result.state} · valid ${result.validation_report.valid}`, !result.ok);
+  } catch (error) { notify(error.message, true); }
+});
+
 $("#health-check").addEventListener("click", async () => {
   const target = $("#health-status");
   target.textContent = "Checking local services…";
   try {
     const health = await refreshServiceStatus();
     renderServiceBadges(health);
+    if (health.three_d_integrations && state) {
+      state.three_d_integrations = Object.fromEntries(
+        Object.entries(health.three_d_integrations).map(([key, item]) => [
+          key,
+          {
+            label: item.label,
+            state: item.state || "dry_run_only",
+            note: item.error || item.status || "",
+          },
+        ]),
+      );
+      renderThreeD();
+    }
     const labels = {
       ollama: health.ollama.status === "online"
         ? `Ollama online · ${health.ollama.model}${health.ollama.model_available ? "" : " (model missing)"}`

@@ -1522,6 +1522,33 @@ def test_variant_restore_restores_audio_associated_with_shot(tmp_path):
     assert app.project.timeline.audio_cues[0].shot_id == shot_id
 
 
+def test_three_d_ui_controls_are_bound_to_api_routes():
+    html = (Path(__file__).resolve().parents[1] / "modules/video_studio/web/index.html").read_text(
+        encoding="utf-8"
+    )
+    js = (Path(__file__).resolve().parents[1] / "modules/video_studio/web/studio.js").read_text(
+        encoding="utf-8"
+    )
+    for control in (
+        "three-d-panel",
+        "blender-room-run",
+        "polyhaven-search",
+        "hunyuan-run",
+        "unirig-run",
+        "map-run",
+    ):
+        assert f'id="{control}"' in html
+    for route in (
+        "/api/3d/blender/room",
+        "/api/3d/polyhaven/search",
+        "/api/3d/polyhaven/download",
+        "/api/3d/hunyuan3d/image-to-3d",
+        "/api/3d/unirig/auto-rig",
+        "/api/3d/map-anything/reconstruct",
+    ):
+        assert route in js
+
+
 def test_local_web_ui_and_api_persist_project_mutations(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     monkeypatch.setenv("SALMA_WORKSPACE_ROOT", str(workspace))
