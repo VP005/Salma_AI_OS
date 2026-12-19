@@ -10,10 +10,11 @@ import webbrowser
 from http import HTTPStatus
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from .one_click_bridge import run_one_click_bridge_for_ui, serialize_bridge_status
 from pathlib import Path
 from pathlib import PureWindowsPath
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from Clean_Core.video_pipeline import build_film
 from .adapters import ThreeDStudioAdapters
@@ -1499,6 +1500,16 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
             if path in {"/health", "/api/health"}:
                 self._json(HTTPStatus.OK, app.health_check())
                 return
+            if path == "/api/bridge/status":
+                from urllib.parse import urlsplit
+                qs = parse_qs(urlsplit(self.path).query)
+                preset_name = (qs.get("preset_name") or ["cinema_1080p"])[0]
+                try:
+                    fps = int((qs.get("fps") or ["24"])[0])
+                except ValueError:
+                    fps = 24
+                self._json(HTTPStatus.OK, serialize_bridge_status(preset_name=preset_name, fps=fps))
+                return
             if path == "/api/providers/status":
                 self._json(HTTPStatus.OK, app.providers_status())
                 return
@@ -1791,6 +1802,24 @@ def make_handler(app: StudioApplication) -> type[BaseHTTPRequestHandler]:
                     result = app.add_audio(data)
                 elif path == "/api/export":
                     result = app.update_export(data)
+                elif path == "/api/bridge/generate-film":
+                    payload = dict(data or {})
+                    if not payload.get("reference_images"):
+                        ref_dir = Path(payload.get("workspace_root") or r"E:\Salma_Workspace") / "assets" / "references"
+                        if ref_dir.exists():
+                            auto_refs = [
+                                str(f)
+                                for f in sorted(ref_dir.rglob("*"))
+                                if f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+                            ]
+                            if auto_refs:
+                                payload["reference_images"] = auto_refs
+                    try:
+                        result = run_one_click_bridge_for_ui(payload)
+                        self._json(HTTPStatus.OK, result)
+                    except (RuntimeError, ValueError) as exc:
+                        self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                    return
                 elif path == "/api/export/render":
                     result = app.export_render(data)
                 elif path == "/api/style":
