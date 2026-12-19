@@ -86,10 +86,10 @@ def bridge_server_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
 
     dummy_app = _DummyApp(assets=[{"path": str(ref_img)}], shots=[{"id": "s1", "prompt": "لقطة افتتاحية"}])
 
-    handler_cls = getattr(server_mod, "StudioRequestHandler", None) or getattr(server_mod, "SalmaRequestHandler", None)
-    assert handler_cls is not None, "تعذر العثور على فئة معالج الطلبات في web_server.py"
+    make_handler_fn = getattr(server_mod, "make_handler", None)
+    assert callable(make_handler_fn), "تعذر العثور على make_handler في web_server.py"
 
-    handler = partial(handler_cls, app=dummy_app)
+    handler = make_handler_fn(dummy_app)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     port = httpd.server_address[1]
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
